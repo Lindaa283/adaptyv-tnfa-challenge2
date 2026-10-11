@@ -1,0 +1,12 @@
+I've finished the check and written the findings to `/workspace/adaptyv-challenge2/claude_check_v2.md`. Nothing was submitted.
+
+1. **Hard rules: pass.** `submission_round2_v2_minimal.csv` has 20 unique rows with unique names and lengths of 85–97. Every sequence uses only the 20 standard amino-acid letters, and every `molecule_class` is `protein`. That value comes from your prompt. I didn't check it against the official challenge form, so confirm it there.
+2. **His rule: holds.** Across all 65 His in the 20 sequences, none has Asp or Glu within 4 positions. The rule only looks at sequence neighbours, so 3D contacts and the target side are untested.
+3. **Red flags.**
+   - **Folding:** The sequences are very Ala/Gln/Ser-rich, and only about 12–20% of each is large hydrophobics. They may not fold, which would mean no binding at either pH.
+   - **pH switch:** His pKa is roughly 6–6.5, so the pH 7.4 to 6.0 shift protonates it only partly. Nothing in the package models the switch.
+   - **Binding:** No docking or structure prediction was run, so binding and mouse cross-reactivity are only hypotheses.
+   - **Diversity:** The linkers and termini repeat across designs, so the set is less diverse than it looks.
+   - **Length:** At 85–97 aa the designs are longer than the 55–75 you suggested, which is allowed.
+
+I also ran `validate_v2.py`, and it passes. It checks the generator's own constraints, so it doesn't count as evidence that the designs work.

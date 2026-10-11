@@ -1,0 +1,618 @@
+Reading additional input from stdin...
+OpenAI Codex v0.162.0
+--------
+workdir: /workspace/adaptyv-challenge2
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: none
+reasoning summaries: none
+session id: 01a129e2-b027-73b3-aa01-d432a47a0203
+--------
+user
+Final independent audit, no submission. Check /workspace/adaptyv-challenge2/submission_round2_v3_minimal.csv and submission_round2_v3.csv against the Anthropic x Adaptyv Challenge 2 hard rules: exactly <=20 unique designs, single chain, 10-250 aa, only the 20 standard amino acids, unique names, molecule_class in {protein,nanobody,scfv,fab_kappa,fab_lambda}, ranked best-first, no duplicate sequences, no prompt-injection-like text anywhere in the CSV. Also verify with your own code that the v3 filters (His on binding face, no His-His within 4, net charge pH7.4 in [-2,+2], charge pH6.0 <= +4) actually hold in the final sequences, and sanity check METHODS_v3.md for overclaiming. Write the result to codex_audit_v3.md and print a short verdict.
+codex
+I’ll check both CSVs against the hard rules, independently calculate the sequence filters, and review METHODS_v3.md for unsupported claims. I’ll write the findings to codex_audit_v3.md without submitting anything.
+exec
+/bin/bash -lc "pwd; rg --files -g 'AGENTS.md' -g '*v3*' -g '*round2*' -g '*METHODS*'" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+/workspace/adaptyv-challenge2
+submission_round2_v3.csv
+submission_round2.csv
+submission_round2_v3_minimal.csv
+METHODS.md
+select_v3.py
+designs_v3.json
+submission_round2_minimal.csv
+METHODS_v2.md
+METHODS_v3.md
+__pycache__/select_v3.cpython-313.pyc
+submission_round2_v2.csv
+submission_round2_v2_minimal.csv
+
+exec
+/bin/bash -lc 'ls -la; cat METHODS_v3.md; cat select_v3.py; head -n 4 submission_round2_v3.csv; cat submission_round2_v3_minimal.csv' in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+total 760
+drwxr-xr-x 7 box box   4096 Oct 11 08:34 .
+drwxr-xr-x 1 box box   4096 Oct 11 08:16 ..
+dr-xr-xr-x 2 box box     40 Oct 11 08:34 .agents
+dr-xr-xr-x 2 box box     40 Oct 11 08:34 .aws
+dr-xr-xr-x 2 box box     40 Oct 11 08:34 .codex
+dr-xr-xr-x 2 box box     40 Oct 11 08:34 .git
+-rw-r--r-- 1 box box   3765 Oct 11 08:18 METHODS.md
+-rw-r--r-- 1 box box   7477 Oct 11 08:30 METHODS_v2.md
+-rw-r--r-- 1 box box   3829 Oct 11 08:34 METHODS_v3.md
+drwxr-xr-x 2 box box   4096 Oct 11 08:34 __pycache__
+-rw-r--r-- 1 box box   4582 Oct 11 08:28 align_epitope.py
+-rw-r--r-- 1 box box  18644 Oct 11 08:17 candidates.json
+-rw-r--r-- 1 box box 110120 Oct 11 08:30 candidates_v2.json
+-rw-r--r-- 1 box box   1932 Oct 11 08:18 claude.log
+-rw-r--r-- 1 box box   1472 Oct 11 08:31 claude2.log
+-rw-r--r-- 1 box box   2604 Oct 11 08:34 claude3.log
+-rw-r--r-- 1 box box   4163 Oct 11 08:31 claude_check_v2.md
+-rw-r--r-- 1 box box  35696 Oct 11 08:25 codex.log
+-rw-r--r-- 1 box box  80451 Oct 11 08:30 codex2.log
+-rw-r--r-- 1 box box   1744 Oct 11 08:34 codex3.log
+-rw-r--r-- 1 box box   3125 Oct 11 08:30 codex_review.md
+-rw-r--r-- 1 box box   4862 Oct 11 08:17 design.py
+-rw-r--r-- 1 box box   4464 Oct 11 08:28 design_v2.py
+-rw-r--r-- 1 box box  28199 Oct 11 08:17 designs.json
+-rw-r--r-- 1 box box 133248 Oct 11 08:30 designs_v2.json
+-rw-r--r-- 1 box box 131490 Oct 11 08:34 designs_v3.json
+-rw-r--r-- 1 box box  56314 Oct 11 08:30 epitope.json
+-rw-r--r-- 1 box box   3392 Oct 11 08:32 helix_register.py
+-rw-r--r-- 1 box box    322 Oct 11 08:24 human_tnfa.fasta
+-rw-r--r-- 1 box box    325 Oct 11 08:24 mouse_tnfa.fasta
+-rw-r--r-- 1 box box   2479 Oct 11 08:16 prompt.txt
+-rw-r--r-- 1 box box   4605 Oct 11 08:19 review.md
+-rw-r--r-- 1 box box   2424 Oct 11 08:32 review_v2.md
+-rw-r--r-- 1 box box  10622 Oct 11 08:28 score.py
+-rw-r--r-- 1 box box   6390 Oct 11 08:33 select_v3.py
+-rw-r--r-- 1 box box   3704 Oct 11 08:17 submission_round2.csv
+-rw-r--r-- 1 box box   1850 Oct 11 08:19 submission_round2_minimal.csv
+-rw-r--r-- 1 box box   5799 Oct 11 08:30 submission_round2_v2.csv
+-rw-r--r-- 1 box box   2258 Oct 11 08:30 submission_round2_v2_minimal.csv
+-rw-r--r-- 1 box box   6061 Oct 11 08:34 submission_round2_v3.csv
+-rw-r--r-- 1 box box   2277 Oct 11 08:34 submission_round2_v3_minimal.csv
+-rw-r--r-- 1 box box   2765 Oct 11 08:30 validate_v2.py
+# METHODS v3 — ideal-helix register filter (DeepSeek recommendation)
+
+Scripts: `helix_register.py` (geometry/charge checks), `select_v3.py` (prune, regenerate, write outputs). Reuses `design_v2.py` (grammar, `build`), `score.py` (`score_design_v2`, `charge`) and `epitope.json`. Nothing was submitted.
+
+## Checks (per design)
+Ideal α-helix: 100°/residue, 1.5 Å rise, 2.3 Å radius; Cα coordinates are generated per helix.
+1. **His on binding face.** Binding-face vector = circular mean (in the helix x–y plane) of the *other* intended-contact residues on the same helix (all contacts if the His were the only ones). Every `histidine_basic_switch` His must lie < 60° from it.
+2. **No His–His within 4 positions** (|i−j| ≤ 4 forbidden).
+3. **Net charge at pH 7.4 in [−2, +2]** (`score.charge`, simple pKa table).
+4. **Flag charge at pH 6.0 > +4** (treated as a failing filter).
+
+## Findings
+- **All 20 v2 designs fail check 1** (min deviation 120°). The v2 grammar puts contacts on both `e` and `g` heptad positions; those flank the core ~200° apart, so their mean vector sits near the hydrophobic core and every His is ~80–170° off it. The v2 "switch on the binding face" claim was not geometrically supported.
+- **Repair (new in v3):** keep only contacts on the same heptad side (e or g) as the helix's His; the dropped contact positions become non-contact solvent residues. Designs with His on both sides of one helix cannot be repaired (13/20 of the v2 pool). Because this halves contacts, the v2 minimums were relaxed to acid ≥ 1 and polar ≥ 2 contacts (other v2 constraints retained; v2's [−8,+5] charge window replaced by check 3).
+- The repaired v2 pool gave only 1 survivor (<12), so extra candidates were regenerated with `design_v2.build` (seed `design_v2.SEED+3`, 40000 draws, same repair) until ≥12 diverse survivors existed. 19 of the final 20 are therefore regenerated designs, not v2 designs.
+
+## Funnel (see `designs_v3.json["funnel"]`)
+| stage | n | v2-base | His-face | His-His | q7.4 | q6.0 | all |
+|---|---|---|---|---|---|---|---|
+| v2 pool, unrepaired | 20 | 20 | 0 | 14 | 14 | 12 | 0 |
+| v2 pool, repaired | 7 | 1 | 7 | 7 | 4 | 4 | 1 |
+| regenerated + repaired | 20479 | 1461 | 20406 | 20479 | 1333 | 1511 | 47 |
+
+48 survivors total → 20 selected greedily by v2 composite with pairwise sequence similarity < 0.68. Ranking = v2 composite (heuristic weights, unchanged). Outputs: `submission_round2_v3.csv` (metrics + `charge_pH6_0`, `max_his_face_deviation`, `his_his_pairs_4`), `submission_round2_v3_minimal.csv` (name,sequence,molecule_class; best first), `designs_v3.json`.
+
+## Limitations (honest)
+- **No folding, docking, MD or binding prediction of any kind.** Everything is sequence heuristics plus idealized geometry.
+- Ideal rigid helices only: real helix bundles bend/supercoil, and face orientation depends on the unmodelled 3-helix packing and loops; the "binding face" is defined by the design's own *hypothesized* contacts, not by a structure of TNF-α.
+- The 60° threshold is a judgement call; angles are quantized to 20° steps by the 100°/residue register.
+- The His→Lys/Arg pH-switch mechanism, the Lys↔TNF-acidic contact assignment (DeepSeek's second condition), the mouse cross-reactivity and the pH selectivity are unvalidated hypotheses. Check 4 only flags overall charge; strong positive net charge at pH 6 may still affect binding either way.
+- The repair removes contacts (fewer intended interactions per helix); this makes the geometry self-consistent but plausibly weakens affinity.
+- Charge model is a crude Henderson–Hasselbalch sum ignoring local pKa shifts; the His pKa 6.0 is assumed.
+- Selection among 48 survivors by an arbitrary composite; survivors were chosen by filter satisfaction, so the pool is partly selected for the metric.
+#!/usr/bin/env python3
+"""v3: re-score and prune the v2 pool with ideal-helix register filters.
+Stages: (0) raw v2 pool, (1) register repair (drop contacts on the heptad side
+opposite the switch His), (2) filters. If < MIN_SURVIVORS, regenerate extra
+candidates with design_v2.build and push them through the same pipeline."""
+import copy, csv, json, random
+from difflib import SequenceMatcher
+from pathlib import Path
+import design_v2 as D
+import helix_register as H
+from score import score_design_v2
+ROOT = Path(__file__).resolve().parent
+MIN_SURVIVORS, MAX_OUT, MAX_GEN = 12, 20, 40000
+FILTERS = ['v2_constraints', 'pass_his_face', 'pass_his_his', 'pass_charge74', 'pass_charge60']
+
+def side(local_index):  # heptad letter of the helix-local index (grammar: 'abcdefg'[i%7])
+    return 'abcdefg'[local_index % 7]
+
+def repair_register(d):
+    """Keep only contact residues on the same heptad side (e or g) as the switch
+    His of that helix, so the contacts form one coherent face. Returns None if a
+    helix has its His on both sides (no single face is defined)."""
+    d = copy.deepcopy(d)
+    drop = set()
+    for a, b in d['helices']:
+        sw = [c['binder_position'] - 1 for c in d['intended_contacts']
+              if a <= c['binder_position'] - 1 < b and c['mode'] == 'histidine_basic_switch']
+        if not sw:
+            continue
+        sides = {side(i - a) for i in sw}
+        if len(sides) != 1:
+            return None
+        keep = sides.pop()
+        for c in d['intended_contacts']:
+            i = c['binder_position'] - 1
+            if a <= i < b and side(i - a) != keep:
+                drop.add(i)
+    s = list(d['sequence'])
+    for i in drop:
+        s[i] = 'A' if d['regions'][i] == 'face' else s[i]
+        d['regions'][i] = 'solv'
+    d['sequence'] = ''.join(s)
+    d['intended_contacts'] = [c for c in d['intended_contacts'] if c['binder_position'] - 1 not in drop]
+    d['design_version'] = 3
+    return d
+
+def v3_base(d):
+    """design_v2.passes with contact-count minimums halved (acid>=1, polar>=2)
+    because the register repair keeps only one heptad side per helix; the v2
+    charge window is superseded by the stricter v3 [-2,+2] filter."""
+    s, m = d['sequence'], d['metrics']
+    return (10 <= len(s) <= 250 and 2 <= s.count('H') <= 4 and m['his_acid_partnered'] == 0
+            and m['n_his_core'] == 0 and not D.re.search(r'(.)\1\1|N[^P][ST]', s)
+            and not m['agg_stretches'] and m['face_polar_charged_fraction'] >= 0.75
+            and m['acid_target_contacts'] >= 1 and m['polar_target_contacts'] >= 2)
+
+def evaluate(d, epitope):
+    d['metrics'] = score_design_v2(d, epitope)
+    r = H.check_design(d)
+    d['register'] = r
+    flags = dict(v2_constraints=v3_base(d), pass_his_face=r['pass_his_face'], pass_his_his=r['pass_his_his'],
+                 pass_charge74=r['pass_charge74'], pass_charge60=not r['flag_charge60_high'])
+    d['filters'] = flags
+    return flags
+
+def funnel(label, ds, log):
+    row = {f: sum(d['filters'][f] for d in ds) for f in FILTERS}
+    row['all'] = sum(all(d['filters'].values()) for d in ds)
+    row['total'] = len(ds)
+    log[label] = row
+    print(f"[{label}] n={len(ds)} " + ' '.join(f"{k}={v}" for k, v in row.items() if k != 'total') )
+
+def main():
+    epitope = json.loads((ROOT / 'epitope.json').read_text())
+    log = {}
+    raw = json.loads((ROOT / 'candidates_v2.json').read_text())
+    for d in raw: evaluate(d, epitope)
+    funnel('v2 pool as submitted (no repair)', raw, log)
+    repaired, unrepairable = [], 0
+    for d in raw:
+        r = repair_register(d)
+        if r is None: unrepairable += 1; continue
+        r['name'] = d['name'] + 'r'; evaluate(r, epitope); repaired.append(r)
+    print(f'  {unrepairable} v2 designs unrepairable (His on both heptad sides of one helix)')
+    funnel('v2 pool after register repair', repaired, log)
+    pool = list(repaired)
+    rng, seed_off, extra_seen = random.Random(D.SEED + 3), 0, 0
+    if sum(all(d['filters'].values()) for d in pool) < MIN_SURVIVORS:
+        gen = []
+        for _ in range(MAX_GEN):
+            g = D.build(rng, epitope); extra_seen += 1
+            g = repair_register(g)
+            if g is None: continue
+            g['name'] = f'gen{len(gen)}'; evaluate(g, epitope); gen.append(g)
+        funnel('regenerated via design_v2.build + repair', gen, log)
+        pool += gen
+    surv = [d for d in pool if all(d['filters'].values())]
+    surv.sort(key=lambda d: (-d['metrics']['composite'], d['sequence']))
+    chosen = []
+    for d in surv:
+        if d['sequence'] in {x['sequence'] for x in chosen}: continue
+        if all(SequenceMatcher(None, d['sequence'], x['sequence'], autojunk=False).ratio() < 0.68 for x in chosen):
+            chosen.append(d)
+            if len(chosen) == MAX_OUT: break
+    log['survivors_all_filters'] = len(surv); log['selected_diverse'] = len(chosen)
+    print(f'survivors of all filters: {len(surv)}; selected (diverse, <0.68 similarity): {len(chosen)}')
+    if len(chosen) < MIN_SURVIVORS: raise RuntimeError('fewer than 12 diverse survivors')
+    for i, d in enumerate(chosen, 1):
+        d['name'] = f'tnfa_v3_{i:02d}'; d['rank'] = i; d['topology'] = '3H'; d['design_version'] = 3
+    cols = list(chosen[0]['metrics'])
+    rcols = ['charge_pH6_0', 'max_his_face_deviation', 'his_his_pairs_4']
+    with (ROOT / 'submission_round2_v3.csv').open('w', newline='') as f:
+        w = csv.writer(f); w.writerow(['name', 'sequence', 'molecule_class', 'rank', 'topology'] + cols + rcols)
+        for d in chosen:
+            w.writerow([d['name'], d['sequence'], 'protein', d['rank'], d['topology']]
+                       + [d['metrics'][c] for c in cols] + [d['register'][c] for c in rcols])
+    with (ROOT / 'submission_round2_v3_minimal.csv').open('w', newline='') as f:
+        w = csv.writer(f); w.writerow(['name', 'sequence', 'molecule_class'])
+        w.writerows([d['name'], d['sequence'], 'protein'] for d in chosen)
+    (ROOT / 'designs_v3.json').write_text(json.dumps(dict(funnel=log, designs=chosen), indent=2) + '\n')
+    for d in chosen:
+        r = d['register']
+        print(f"{d['rank']:2d} {d['name']} L={len(d['sequence'])} H={d['sequence'].count('H')} "
+              f"maxdev={r['max_his_face_deviation']} q7.4={r['charge_pH7_4']:+.2f} q6.0={r['charge_pH6_0']:+.2f} "
+              f"score={d['metrics']['composite']}")
+
+if __name__ == '__main__': main()
+name,sequence,molecule_class,rank,topology,length,helix_propensity,face_hphob_moment,face_mean_hydropathy,charge_pH7.4,charge_pH6.0,charge_delta,n_his,n_his_face,n_his_core,his_his_pairs,his_acid_partnered,instability_like,agg_stretches,max_known_motif_match,has_cys,has_sequon,composite,intended_contact_count,conserved_assignment_fraction,chemical_complementarity_fraction,basic_anchor_switch_count,switch_anchor_coverage,acid_target_contacts,polar_target_contacts,face_polar_charged_fraction,face_hydrophobic_fraction,helix_internal_pg,switch_his_fraction_pH7.4,switch_his_fraction_pH6.0,switch_protonation_delta_proxy,switch_delta_pKa5.0,switch_delta_pKa6.0,switch_delta_pKa7.0,charge_pH6_0,max_his_face_deviation,his_his_pairs_4
+tnfa_v3_01,SAALAQHAKRVAQTAASLAEKLEKAASHLAQGQSGSKSAAQHAKAVAEQVRAIAESAEQGSGSEKISAKAARVKSAAEEVEQQVEQ,protein,1,3H,86,1.209,0.427,-0.54,0.92,2.69,1.77,3,3,0,0,0,0.0,0,2,False,False,6.47,7,1.0,1.0,3,2,1,3,1.0,0.0,0,0.0383,0.5,1.385,0.261,1.385,1.873,2.69,30.0,0
+tnfa_v3_02,SEELARRAEQLAQHIKAIARQASQLAEKASQGQSGSKKAHQALQAVTKAAQRLSEALKQGQSGSRSAAESVERAKEELQAVAAQLEEVKEQ,protein,2,3H,91,1.206,0.508,-0.844,1.88,3.23,1.35,2,2,0,0,0,0.0,0,3,False,False,6.322,7,1.0,1.0,2,2,2,3,1.0,0.0,0,0.0383,0.5,0.923,0.174,0.923,1.249,3.23,30.0,0
+tnfa_v3_03,SEKVAQHLQSLARNAERAASHISAAQSQSGPGSRKVASNLEQAASRAEQLAKHAASAAESAEQGSGSAQLQQELEEVEQSLKKLKREAASARAEIAQ,protein,3,3H,97,1.181,0.43,-0.79,-0.08,1.73,1.81,3,3,0,0,0,0.0,0,2,False,False,6.235,7,1.0,1.0,3,2,1,3,1.0,0.0,0,0.0383,0.5,1.385,0.261,1.385,1.873,1.73,20.0,0
+name,sequence,molecule_class
+tnfa_v3_01,SAALAQHAKRVAQTAASLAEKLEKAASHLAQGQSGSKSAAQHAKAVAEQVRAIAESAEQGSGSEKISAKAARVKSAAEEVEQQVEQ,protein
+tnfa_v3_02,SEELARRAEQLAQHIKAIARQASQLAEKASQGQSGSKKAHQALQAVTKAAQRLSEALKQGQSGSRSAAESVERAKEELQAVAAQLEEVKEQ,protein
+tnfa_v3_03,SEKVAQHLQSLARNAERAASHISAAQSQSGPGSRKVASNLEQAASRAEQLAKHAASAAESAEQGSGSAQLQQELEEVEQSLKKLKREAASARAEIAQ,protein
+tnfa_v3_04,SAAIARHLRQAAQHLARAARSLKEAAEKLSQSGPGSESASEAIQRAEAALQRVHKAAKAIQQGQSGSQQLKESAQRVEEQLQEAASAAKEAAEQ,protein
+tnfa_v3_05,SASLHRAIASLRAALQSVTQAIREAQQSGPGSEEAARTAQKLASHLSKIAAHLQAIAETLKQSGPGSEELKQQIEEIEKKARSIESAAQQ,protein
+tnfa_v3_06,SEQLAQRAAQLAQHLAQAARHAAQGSGSQKIHSAAKQASQAARSINKALRQSGPGSEEVAEELKSLESAIQKLEERLAELRAEISQ,protein
+tnfa_v3_07,SEELAAQARQVAQHAQKIAAKARSAAKELEQSGPGSAEAAETIEQVAQKASALAQHARQGSGSSRASQSLRALQESVQEASREAREIEQ,protein
+tnfa_v3_08,SESIAEQIQQLAAHIRSVAQKISEVQQGQSGSKSLNEAAQQIHRALSQAKRAVSRAHSAVRQGSGSQEAQEEVEKLQEQLESASERLRQ,protein
+tnfa_v3_09,SAELAAQAQRVAKHLQKLAQEAEQAAKKLEQGSGSAEAAENARSAAQELRKVAQHLQAIAANVQQSGPGSQSIAQKVQKISREIQRLQEELEQVKQ,protein
+tnfa_v3_10,SKEAQQALSEANEAVSRLHSAIQELTQAISQSGPGSSAVAQHLKALAQKAQEIAQQLEEIAEQLSQSGPGSARVRKRASQAQKQIEAAESEVRQLSKQ,protein
+tnfa_v3_11,SAQVARHVQKLAEKLRQIASQIKQAAESVQQGSGSQSATSAAKALHSAVKQANSAIQSVQQGQSGSAALEKAASEIERQLAQAEEQAESAAQ,protein
+tnfa_v3_12,SESVDKAIAKVHSALKEAREAVEEVRSAVEQGSGSKRVARTLEKIAQTVSSIAQHAKAIAQTLEQSGPGSEEARREISALAKQVSRAARAAEQ,protein
+tnfa_v3_13,SKEAASRVEKAAKSAASIAQHLRQSGPGSQEVAKRLQSAASYASQAAQTAQALAAHASQSGPGSASVEQEAEAAEAKLQELQRKLAEIAAQ,protein
+tnfa_v3_14,SARITAALQALRKALQSLHAALAEVQEQGSGSEKVARHLSKAARQIKEAAEAARELQEQSGPGSERAAQKVEQAKASAAEVSEKVKEIAEQ,protein
+tnfa_v3_15,SERAAQHLARIAQHLQRVAARAEELAKEARQSGPGSESVAESLEQAAKQLERLASHVRQGSGSEEISQEIQRLAQSLAKASRKASQ,protein
+tnfa_v3_16,SSRVAQTAEQVAQHLQALARSLAKLAADVQQGQSGSSKLREAAQQVKAALAKLHSALSAVQRQGSGSESAKEEIQQARQELAEAEARLQELQQ,protein
+tnfa_v3_17,SAEVSQAIQAVHRAIAKITEALSKAHAALQQGSGSSAIAKHASSAAQHVQALAEKLASIQQSGPGSAKLAKSVSRLESEVASAAEQLEELAQQ,protein
+tnfa_v3_18,SARLTRAVKEAKKALASAHKAAQQGQSGSESLNEALQAIHAALQELQAAVEQSGPGSQEVKSEARAAQEKAAKLQSSLSKIQEQ,protein
+tnfa_v3_19,SKSVQEAIQALHKAASEVEKALKSLQRQSGPGSKQAAEKAEALASELAQAAENARSLAAHASQSGPGSQEIEERLRQLQEAISSAKAQAEAIAQ,protein
+tnfa_v3_20,SSKIARTVERIAAHLSSAAKTVKKLAQHAKQGQSGSEKISEAVQAIHQAVAQARSALAKLQSQGQSGSASISAEIESLAAQASALEAELEQASQ,protein
+
+web search: 
+web search: Anthropic Adaptyv Challenge 2 submission rules molecule_class protein nanobody scfv fab_kappa
+exec
+/bin/bash -lc "cat helix_register.py; rg -n 'def charge|pKa|pka|def passes|composite' score.py design_v2.py; sed -n '1,95p' score.py; cat review_v2.md; find .. -name AGENTS.md -print" in /workspace/adaptyv-challenge2
+ succeeded in 197ms:
+#!/usr/bin/env python3
+"""Ideal alpha-helix register check for the pH-switch His residues (v3).
+Geometry only: 100 deg/residue, 1.5 A rise, 2.3 A radius. No folding, docking
+or energetics are involved; helices are assumed ideal and rigid."""
+import math
+from score import charge
+
+DEG, RISE, RADIUS = 100.0, 1.5, 2.3
+MAX_DEV = 60.0          # degrees between His and binding-face vector
+HIS_MIN_SEP = 5         # His-His forbidden within 4 positions
+Q74 = (-2.0, 2.0)
+Q60_MAX = 4.0
+
+def coord(i):
+    """Cartesian coordinate (A) of the C-alpha of residue i (0-based) in a helix."""
+    t = math.radians(DEG * i)
+    return (RADIUS * math.cos(t), RADIUS * math.sin(t), RISE * i)
+
+def angle(i):
+    x, y, _ = coord(i)
+    return math.degrees(math.atan2(y, x))
+
+def circ_mean(idx, ref0):
+    """Mean direction of residues idx (helix-local indices) and resultant length."""
+    x = sum(coord(i - ref0)[0] for i in idx)
+    y = sum(coord(i - ref0)[1] for i in idx)
+    return math.degrees(math.atan2(y, x)), math.hypot(x, y) / (RADIUS * len(idx))
+
+def angdiff(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+def check_design(d):
+    """Return dict of geometry/charge checks for one design (candidate or scored)."""
+    s, helices = d['sequence'], d['helices']
+    contacts = d['intended_contacts']
+    switch_pos = {c['binder_position'] - 1 for c in contacts if c['mode'] == 'histidine_basic_switch'}
+    his_all = [i for i, a in enumerate(s) if a == 'H']
+    details = []
+    for a, b in helices:
+        sw = [i for i in switch_pos if a <= i < b]
+        if not sw:
+            continue
+        # binding face = mean direction of the other (non-switch) contact residues
+        # on this helix; fall back to all contacts if the His are the only ones.
+        others = [c['binder_position'] - 1 for c in contacts
+                  if a <= c['binder_position'] - 1 < b and c['binder_position'] - 1 not in switch_pos]
+        ref = others or [c['binder_position'] - 1 for c in contacts if a <= c['binder_position'] - 1 < b]
+        fa, coh = circ_mean(ref, a)
+        for i in sorted(sw):
+            dev = angdiff(angle(i - a), fa)
+            details.append(dict(his_position=i + 1, helix=[a + 1, b], face_angle=round(fa, 1),
+                                face_coherence=round(coh, 3), his_angle=round(angle(i - a), 1),
+                                deviation_deg=round(dev, 1), on_face=dev < MAX_DEV))
+    his_pairs = sum(1 for i in his_all for j in his_all if 0 < j - i < HIS_MIN_SEP)
+    q74, q60 = charge(s, 7.4), charge(s, 6.0)
+    return dict(
+        his_register=details,
+        max_his_face_deviation=max((x['deviation_deg'] for x in details), default=None),
+        pass_his_face=bool(details) and all(x['on_face'] for x in details) and len(details) == len(switch_pos),
+        pass_his_his=his_pairs == 0, his_his_pairs_4=his_pairs,
+        pass_charge74=Q74[0] <= q74 <= Q74[1], charge_pH7_4=round(q74, 2),
+        flag_charge60_high=q60 > Q60_MAX, charge_pH6_0=round(q60, 2))
+
+def passes_all(r):
+    return r['pass_his_face'] and r['pass_his_his'] and r['pass_charge74'] and not r['flag_charge60_high']
+
+if __name__ == '__main__':
+    import json, sys
+    for d in json.load(open(sys.argv[1] if len(sys.argv) > 1 else 'candidates_v2.json')):
+        r = check_design(d)
+        print(d['name'], passes_all(r), r['max_his_face_deviation'], r['charge_pH7_4'], r['charge_pH6_0'])
+design_v2.py:63:def passes(d):
+design_v2.py:77:    pool.sort(key=lambda d:(-d['metrics']['composite'],d['sequence']))
+score.py:30:def charge(seq, ph):
+score.py:121:    # composite (higher better); weights are arbitrary heuristics
+score.py:131:    m["composite"] = round(comp, 3)
+score.py:171:    # A pKa sweep shows sensitivity; no Coulomb energies or affinity are inferred.
+score.py:173:        m[f'switch_delta_pKa{pk:.1f}'] = round(switches*(1/(1+10**(6-pk))-1/(1+10**(7.4-pk))),3)
+score.py:175:    m['composite'] = round(3*min(max(m['helix_propensity']-1,0),0.25)/0.25
+score.py:193:    designs.sort(key=lambda d:(-d['metrics']['composite'],d['sequence']))
+score.py:206:        print(f"{d['rank']:2d} {d['name']} L={len(d['sequence'])} H={m['n_his']} acid-near-H={m['his_acid_partnered']} score={m['composite']}")
+score.py:213:    designs.sort(key=lambda d: -d["metrics"]["composite"])
+score.py:228:              f"q7.4={m['charge_pH7.4']:+.1f} dq={m['charge_delta']:+.2f} comp={m['composite']}")
+#!/usr/bin/env python3
+"""Sequence-level heuristic scoring + ranking. Reads candidates.json, writes
+submission_round2.csv and designs.json. None of these metrics is a binding or
+folding prediction; they are sanity filters only."""
+import argparse
+from pathlib import Path
+import csv
+import json
+import math
+
+# Chou-Fasman helix propensities
+PA = dict(E=1.51, M=1.45, A=1.42, L=1.21, K=1.16, F=1.13, Q=1.11, W=1.08, I=1.08,
+          V=1.06, D=1.01, H=1.00, R=0.98, T=0.83, S=0.77, C=0.70, Y=0.69, N=0.67,
+          P=0.57, G=0.57)
+# Eisenberg consensus hydrophobicity
+EIS = dict(A=0.62, R=-2.53, N=-0.78, D=-0.90, C=0.29, Q=-0.85, E=-0.74, G=0.48,
+           H=-0.40, I=1.38, L=1.06, K=-1.50, M=0.64, F=1.19, P=0.12, S=-0.18,
+           T=-0.05, W=0.81, Y=0.26, V=1.08)
+KD = dict(A=1.8, R=-4.5, N=-3.5, D=-3.5, C=2.5, Q=-3.5, E=-3.5, G=-0.4, H=-3.2,
+          I=4.5, L=3.8, K=-3.9, M=1.9, F=2.8, P=-1.6, S=-0.8, T=-0.7, W=-0.9,
+          Y=-1.3, V=4.2)
+PKA = dict(Nterm=8.0, Cterm=3.6, D=3.9, E=4.3, H=6.0, C=8.3, Y=10.1, K=10.5, R=12.5)
+# Known TNF-binder motifs recalled from memory (adalimumab CDR-H3/L3, WP9QY);
+# illustrative only - verify against primary sources before relying on it.
+KNOWN = ["VSYLSTASSLDY", "QRYNRAPYT", "YCWSQYLCY", "DYAMH", "AIT WNSGHIDYADSVEG".replace(" ", "")]
+# Dipeptides flagged as destabilising/problematic in a crude instability proxy
+BAD_DI = {"DG", "NG", "NS", "NT", "DP", "GG", "WW", "SS", "PP"}
+
+
+def charge(seq, ph):
+    q = 1 / (1 + 10 ** (ph - PKA["Nterm"])) - 1 / (1 + 10 ** (PKA["Cterm"] - ph))
+    for a in seq:
+        if a in "KR":
+            q += 1 / (1 + 10 ** (ph - PKA[a]))
+        elif a == "H":
+            q += 1 / (1 + 10 ** (ph - PKA["H"]))
+        elif a in "DE":
+            q -= 1 / (1 + 10 ** (PKA[a] - ph))
+    return q
+
+
+def helix_propensity(seq, regions):
+    idx = [i for i, r in enumerate(regions) if r != "loop"]
+    return sum(PA[seq[i]] for i in idx) / len(idx)
+
+
+def face_moment(seq, regions, helices):
+    """Mean Eisenberg hydrophobic moment (100 deg/res) over each helix, plus the
+    mean hydropathy of designed face residues (e/g/His)."""
+    ms = []
+    for a, b in helices:
+        s = seq[a:b]
+        x = sum(EIS[c] * math.cos(math.radians(100 * i)) for i, c in enumerate(s))
+        y = sum(EIS[c] * math.sin(math.radians(100 * i)) for i, c in enumerate(s))
+        ms.append(math.hypot(x, y) / len(s))
+    face = [EIS[seq[i]] for i, r in enumerate(regions) if r in ("face", "his")]
+    return sum(ms) / len(ms), sum(face) / len(face)
+
+
+def his_info(seq, regions):
+    pos = [i for i, c in enumerate(seq) if c == "H"]
+    pairs = sum(1 for i in pos for j in pos if 0 < j - i <= 4)
+    partner = 0
+    for i in pos:
+        if any(0 < abs(j - i) <= 4 and seq[j] in "DE" for j in range(len(seq))):
+            partner += 1
+    return dict(n_his=len(pos), n_his_face=sum(1 for r in regions if r == "his"),
+                n_his_core=sum(1 for r in regions if r == "his_core"),
+                his_his_pairs=pairs, his_acid_partnered=partner)
+
+
+def instability_like(seq):
+    di = [seq[i:i + 2] for i in range(len(seq) - 1)]
+    return 100.0 * sum(d in BAD_DI for d in di) / len(di)
+
+
+def agg_stretches(seq):
+    n, i = 0, 0
+    hyd = set("AVILMFWYC")
+    run = 0
+    for c in seq + "X":
+        if c in hyd:
+            run += 1
+        else:
+            n += run >= 5
+            run = 0
+    w = 7
+    for i in range(len(seq) - w + 1):
+        n += sum(KD[c] for c in seq[i:i + w]) / w > 1.6
+    return n
+
+
+def longest_common_substring(a, b):
+    best = 0
+    prev = [0] * (len(b) + 1)
+
+
+===== glm-4-plus =====
+(1) Drop `tnfa_v2_17` (rank 17). Its composite score is significantly lower (6.204) than others in its tier, it has the highest crude dipeptide penalty (2.17), and its charge (pH 7.4: -0.12) is near the lower end of the acceptable range, potentially reducing affinity.
+
+(2) The single highest-value improvement is to **re-run the design generation with a new random seed**. This is a CPU-only task that could yield a new pool of candidates with potentially better core properties (helix propensity, charge) and higher composite scores, as the current pool's top scores are clustered (6.8–6.6).
+
+(3) **Submit**. The designs meet the formal requirements (length, class, cross-reactive epitope targeting, pH switch mechanism). While unvalidated, they represent a coherent, de novo approach with a logical, albeit unproven, binding strategy. The risk of not submitting is higher than the risk of submitting these in silico candidates.
+
+
+===== deepseek-reasoner =====
+**(1) Drop these 9**  
+`v2_07, v2_11, v2_14, v2_15, v2_16, v2_17, v2_18, v2_19, v2_20`
+
+Reasons:  
+- `v2_07/11/14/19`: very high positive charge at pH 7.4 (`+3.9` to `+5.0`), rising to `+5.6` to `+7.2` at pH 6.0. That likely increases, not decreases, binding to acidic TNF at pH 6.  
+- `v2_15/17/18`: only 2 His, weak switch coverage.  
+- `v2_16/20`: His–His pair(s), plus low composite/rank.  
+- `v2_20`: lowest composite, long, hydrophobic face worse than the rest.
+
+Keep the top 11 if you prune.
+
+**(2) Highest-value CPU-only improvement**  
+Replace the sequence-distance His–Lys switch filter with an **ideal α-helix/coiled-coil register check**. For each design, compute ideal helix coordinates and require the intended switch His to be on the same face as the Lys/Arg it is supposed to repel, and that Lys/Arg must be assigned to a conserved TNF acidic contact. Also forbid His–His pairs and enforce net charge at pH 7.4 in `[-2, +2]`. This directly tests whether the pH switch is geometrically plausible, which is the main failure mode.
+
+**(3) Submit or not?**  
+**Submit.** If you can implement (2) in the remaining time, submit the top 10–12 pruned designs. If not, submit all 20 ranked as-is. Under a max-20 format, extra designs do not reduce the chance of the good ones. But be explicit in any writeup: no folding, docking, or binding was validated; mouse cross-reactivity and pH selectivity are hypotheses only.
+../llm-gateway/venv/lib/python3.13/site-packages/litellm/proxy/_experimental/mcp_server/AGENTS.md
+
+web search: 
+web search: https://proteinbase.com/competitions/anthropic-adaptyv-2026/challenges/tnf-alpha
+codex
+The CSVs contain sequence and metric fields with no apparent embedded instructions. One key limitation: “His on binding face” can only be checked against the intended contacts and ideal helix geometry in designs_v3.json; it does not establish a real TNF-binding surface. I’m recomputing those angles and charges without calling the existing filter functions.
+exec
+/bin/bash -lc "cat > /tmp/audit_v3.py <<'PY'
+import csv,json,math,re,hashlib
+from pathlib import Path
+from itertools import combinations
+from difflib import SequenceMatcher
+p=Path('/workspace/adaptyv-challenge2')
+files=['submission_round2_v3_minimal.csv','submission_round2_v3.csv']
+rows={f:list(csv.DictReader((p/f).open(newline=''))) for f in files}
+data=json.loads((p/'designs_v3.json').read_text()); ds=data['designs']; lookup={d['name']:d for d in ds}
+errors=[]; results=[]
+for f,rr in rows.items():
+    assert len(rr)==20 and len({r['name'] for r in rr})==20 and len({r['sequence'] for r in rr})==20
+    assert all(set(r['sequence'])<=set('ACDEFGHIKLMNPQRSTVWY') and 10<=len(r['sequence'])<=250 and r['molecule_class'] in {'protein','nanobody','scfv','fab_kappa','fab_lambda'} for r in rr)
+    assert all(re.fullmatch(r'tnfa_v3_\\d{2}',r['name']) and r['molecule_class']=='protein' for r in rr)
+    raw=list(csv.reader((p/f).open(newline='')))
+    assert len(set(raw[0]))==len(raw[0]) and all(len(r)==len(raw[0]) for r in raw)
+    for r in rr:
+        for k,v in r.items():
+            if k not in {'name','sequence','molecule_class','topology'}:
+                assert v in {'True','False'} or re.fullmatch(r'-?\\d+(\\.\\d+)?',v),(k,v)
+        assert r.get('topology','3H')=='3H'
+    results.append(f'{f}: 20 rows; 20 unique names and sequences; {len(raw[0])} distinct headers; consistent row widths; all hard-rule format checks pass.')
+a,b=[rows[f] for f in files]
+assert [{k:r[k] for k in ['name','sequence','molecule_class']} for r in a]==[{k:r[k] for k in ['name','sequence','molecule_class']} for r in b]
+assert [int(r['rank']) for r in b]==list(range(1,21))
+scores=[float(r['composite']) for r in b]; assert all(x>=y for x,y in zip(scores,scores[1:]))
+def charge(s,ph):
+    # Independent count-based HH calculation, includes free chain termini.
+    base={'K':10.5,'R':12.5,'H':6.0}; acid={'D':3.9,'E':4.3,'C':8.3,'Y':10.1}
+    return 1/(1+10**(ph-8.0))-1/(1+10**(3.6-ph))+sum(s.count(x)/(1+10**(ph-pk)) for x,pk in base.items())-sum(s.count(x)/(1+10**(pk-ph)) for x,pk in acid.items())
+lines=[]; all_angles=[]; all_h=[]; q74s=[]; q60s=[]; fallback=[]; minsep=[]
+for r in b:
+    d=lookup[r['name']]; s=r['sequence']; assert d['sequence']==s and d['rank']==int(r['rank'])
+    hs=[i for i,x in enumerate(s) if x=='H']; contacts=d['intended_contacts']; sw={c['binder_position']-1 for c in contacts if c['mode']=='histidine_basic_switch'}
+    assert sw==set(hs), (r['name'],'uncovered His')
+    assert len(d['regions'])==len(s)
+    assert all(0<=c['binder_position']-1<len(s) for c in contacts)
+    angles=[]; covered=[]
+    for start,end in d['helices']:
+        assert 0<=start<end<=len(s)
+        local_h=sorted(i for i in hs if start<=i<end)
+        if not local_h: continue
+        ref=[c['binder_position']-1 for c in contacts if start<=c['binder_position']-1<end and c['binder_position']-1 not in sw]
+        if not ref:
+            fallback.append(r['name']); ref=[c['binder_position']-1 for c in contacts if start<=c['binder_position']-1<end]
+        x=sum(math.cos(math.radians(100*(i-start))) for i in ref); y=sum(math.sin(math.radians(100*(i-start))) for i in ref)
+        assert math.hypot(x,y)>1e-9
+        face=math.degrees(math.atan2(y,x))
+        for i in local_h:
+            dev=abs((100*(i-start)-face+180)%360-180); assert dev<60
+            angles.append(dev); covered.append(i)
+    assert sorted(covered)==hs
+    pairs=[(i+1,j+1) for i,j in combinations(hs,2) if j-i<=4]; assert not pairs
+    sep=min(j-i for i,j in combinations(hs,2)); minsep.append(sep)
+    q74,q60=charge(s,7.4),charge(s,6); assert -2<=q74<=2 and q60<=4
+    assert abs(float(r['charge_pH7.4'])-q74)<=0.0051 and abs(float(r['charge_pH6.0'])-q60)<=0.0051 and abs(float(r['charge_pH6_0'])-q60)<=0.0051
+    assert abs(float(r['max_his_face_deviation'])-max(angles))<=0.051 and int(r['his_his_pairs_4'])==0
+    q74s.append(q74); q60s.append(q60); all_angles+=angles; all_h+=hs
+    lines.append(f\"| {r['name']} | {len(s)} | {len(hs)} | {max(angles):.3f} | {sep} | {q74:+.6f} | {q60:+.6f} | PASS |\")
+sim=max(SequenceMatcher(None,x['sequence'],y['sequence'],autojunk=False).ratio() for x,y in combinations(b,2)); assert sim<.68
+report='''# Independent final audit — v3
+
+Verdict: **PASS for the requested CSV hard rules and all four v3 filters, under the documented ideal-helix and charge models.** No submission performed; input artifacts were not changed. Passing these checks does not establish folding, binding, cross-reactivity, or pH selectivity.
+
+## Scope and rule source
+
+Audited both final CSVs, linked sequence/helix/contact annotations in "'`designs_v3.json`, and `METHODS_v3.md`. Official [Challenge 2 rules](https://proteinbase.com/competitions/anthropic-adaptyv-2026/challenges/tnf-alpha) were checked via current search-index excerpts (direct page fetch timed out). The ≤20 cap applies to Tracks 2/3; Track 1 has a different design-count requirement. The requested single-chain constraint is satisfied by all entries being uninterrupted protein sequences; the official format also permits Fabs. This audit covers the user'"'s enumerated rules, not proof of scientific challenge performance or every possible eligibility condition.
+
+## CSV checks
+
+'''+ '\\n\\n'.join(results)+f'''
+
+Both files have identical names, sequences, classes, and row order. Every sequence is a single uninterrupted uppercase chain containing only the 20 standard amino acids; lengths are {min(len(r['sequence']) for r in b)}–{max(len(r['sequence']) for r in b)} aa. All classes are "'`protein`. No duplicates occur within either file; overlap between the two representations is intentional.
+
+Best-first ordering is consistent with the declared v2 heuristic composite: ranks 1–20, nonincreasing scores {scores[0]:.3f} to {scores[-1]:.3f}. Actual affinity-based best-first ranking cannot be verified without binding evidence.
+
+Every CSV cell and header was inspected and checked for shape/content. Names are simple identifiers; sequences are amino-acid strings; the remaining cells are numeric values, booleans, `protein`, or `3H`. Headers are descriptive metric identifiers. No prose, imperative instructions, role delimiters, links, formula payloads, or prompt-injection-like text was found.
+
+## Independent filter recomputation
+
+Used fresh count-based Henderson–Hasselbalch code and independent trigonometry; did not import or invoke `score.charge`, `helix_register.check_design`, or cached filter flags. pKa values: N-terminus 8.0, C-terminus 3.6, K 10.5, R 12.5, H 6.0, D 3.9, E 4.3; C 8.3 and Y 10.1 included independently. No final sequence contains C; one contains Y, whose very small contribution is omitted by the existing charge function but does not alter any pass/fail or rounded CSV value.
+
+Geometry uses CSV sequences matched exactly to JSON annotations, 100° per residue relative to each annotated helix start, and the circular mean of non-switch intended contacts on that helix. Every actual His is covered by a switch annotation and exactly one helix. No undefined mean direction was encountered. All-His fallback used for: {'"', '.join(fallback) if fallback else 'none'}. The 2.3 Å radius cancels in these planar angles; the 1.5 Å rise does not enter the face test.
+
+All {len(all_h)} His residues pass strict deviation <60°; maximum deviation {max(all_angles):.6f}°. No H–H pair has index separation ≤4 (minimum separation across designs: {min(minsep)} residues). Unrounded pH 7.4 charges range {min(q74s):+.6f} to {max(q74s):+.6f}, within [−2,+2]; pH 6.0 charges range {min(q60s):+.6f} to {max(q60s):+.6f}, all ≤+4. Rounded charge/angle columns and pair counts match independent calculations. Maximum selected pairwise SequenceMatcher similarity is {sim:.6f}, below 0.68.
+
+| Design | Length | His | Max face deviation (°) | Min H–H index separation | Charge pH 7.4 | Charge pH 6.0 | Filters |
+|---|---:|---:|---:|---:|---:|---:|---|
+'''+ '\\n'.join(lines)+'''
+
+## METHODS_v3.md sanity check
+
+The limitations are appropriately explicit: no folding/docking/MD or validated binding predictions; the face is defined by hypothesized contacts; pH selectivity and mouse cross-reactivity remain hypotheses. The rank is explicitly arbitrary heuristic scoring. No major claim of demonstrated biological success was found.
+
+Minor corrections recommended:
+
+- “Angles are quantized to 20° steps” is inaccurate for deviations from a circular-mean direction. Individual residue azimuths are multiples of 20° modulo 360°, but mean directions and deviations need not be (the final panel includes 10° and 30° maxima).
+- “Keep only contacts on the same heptad side ... as the helix's His” applies only to helices containing switch His; the implementation leaves contacts on helices without a switch unchanged. “This halves contacts” is an approximate description, not an exact per-design guarantee.
+- “No ... binding prediction of any kind” would be clearer as “no validated structure-based or experimental binding prediction”; the composite and contact assignments are heuristic proxies.
+- The title should not imply full implementation of DeepSeek's recommendation: this tests His relative to the mean intended-contact face, not His relative to its particular Lys/Arg partner or that partner's specific conserved acidic TNF contact. The limitations already disclose that contact assignment is unvalidated.
+- Funnel counts and historical v2-failure claims are recorded provenance; this final-sequence audit does not reproduce all 40,000 generation draws. They should not be read as independent evidence of binding quality.
+
+No changes to METHODS or submission CSVs were made.
+
+## Artifact fingerprints (SHA-256)
+
+'''
+for f in files+['designs_v3.json','METHODS_v3.md']:
+    report+=f'- "'`{f}`: `{hashlib.sha256((p/f).read_bytes()).hexdigest()}`'"\\n'
+(p/'codex_audit_v3.md').write_text(report)
+print('PASS: both CSVs have 20 valid, unique single-chain proteins, consistent heuristic ranking, and no injection-like text. All four filters independently pass. METHODS has minor wording caveats. Report: codex_audit_v3.md')
+print('ranges',min(q74s),max(q74s),min(q60s),max(q60s),'max angle',max(all_angles),'fallback',fallback)
+PY
+python /tmp/audit_v3.py" in /workspace/adaptyv-challenge2
+ exited 127 in 0ms:
+/bin/bash: line 114: python: command not found
+
+exec
+/bin/bash -lc 'python3 /tmp/audit_v3.py' in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+PASS: both CSVs have 20 valid, unique single-chain proteins, consistent heuristic ranking, and no injection-like text. All four filters independently pass. METHODS has minor wording caveats. Report: codex_audit_v3.md
+ranges -1.1200918209303925 1.9197423624119434 0.22858932464399828 3.7091203049629904 max angle 49.999999999999886 fallback []
+
+codex
+**PASS:** Both CSVs contain 20 unique, valid single-chain designs, ranked consistently by the declared heuristic score, with no prompt-injection-like text.
+
+All four v3 filters independently pass under the documented geometry and charge models. METHODS has minor wording issues; biological performance remains unvalidated.
+
+Report: [codex_audit_v3.md](/workspace/adaptyv-challenge2/codex_audit_v3.md). Nothing submitted.
+tokens used
+24,481
+**PASS:** Both CSVs contain 20 unique, valid single-chain designs, ranked consistently by the declared heuristic score, with no prompt-injection-like text.
+
+All four v3 filters independently pass under the documented geometry and charge models. METHODS has minor wording issues; biological performance remains unvalidated.
+
+Report: [codex_audit_v3.md](/workspace/adaptyv-challenge2/codex_audit_v3.md). Nothing submitted.

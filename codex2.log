@@ -1,0 +1,1474 @@
+Reading additional input from stdin...
+OpenAI Codex v0.162.0
+--------
+workdir: /workspace/adaptyv-challenge2
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: none
+reasoning summaries: none
+session id: 01a129da-441f-7c32-893c-b765e4fcc21e
+--------
+user
+Same task as before, now with a writable workspace (/workspace/adaptyv-challenge2). Preparing (NOT submitting) an entry for Anthropic x Adaptyv Challenge 2: de novo single-chain binder to soluble trimeric human TNF-alpha (P01375 res 77-233, PDB 1TNF) targeting the receptor-binding site at the interface between two protomers; must also bind mouse TNF-alpha (P06804); must bind at pH 7.4 but NOT at pH 6.0. 10-250 aa, de novo only, max 20 designs. CSV ranked best-first, min columns name,sequence,molecule_class.
+
+Read the v1 package here (design.py, score.py, submission_round2.csv, designs.json, METHODS.md, review.md with GLM-4-plus and DeepSeek-reasoner critiques). Env: python3 + numpy only, NO GPU, no folding models; curl works; human_tnfa.fasta and mouse_tnfa.fasta are present.
+
+Deliverables, actually create and run them:
+1. codex_review.md: your independent critique of v1 (you already found: ranking wrongly rewards His-acid proximity, 112/123 His have an acidic residue within 4 positions; epitope not mapped; 124/158 identities human vs mouse; conserved adalimumab contacts include K65 and K90 in mature-domain numbering).
+2. align_epitope.py -> epitope.json: Needleman-Wunsch alignment of the human and mouse soluble domains, conserved residues in the receptor-binding/protomer-interface epitope, and the charge/polarity character of that patch.
+3. design_v2.py: 20 de novo helical minibinders with a binding face complementary to that conserved patch (not a generic hydrophobic face); 2-4 interface histidines placed to clash electrostatically with conserved basic epitope residues (e.g. K65/K90) when protonated at pH 6.0; avoid His adjacent to acidic residues on the binder.
+4. Extend score.py metrics, rank, and write submission_round2_v2.csv, submission_round2_v2_minimal.csv (exactly name,sequence,molecule_class), designs_v2.json, METHODS_v2.md stating limitations honestly (no folding/docking performed).
+Do not submit anywhere and do not open any submission form.
+codex
+I’ll inspect the v1 package and local instructions, map the conserved epitope, then generate and rank 20 v2 candidates. I’ll keep the results clearly labeled as unvalidated designs and won’t access any submission form.
+exec
+/bin/bash -lc "pwd; rg --files -g 'AGENTS.md' -g '*.py' -g '*.md' -g '*.json' -g '*.csv' -g '*.fasta'" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+/workspace/adaptyv-challenge2
+review.md
+submission_round2.csv
+submission_round2_minimal.csv
+design.py
+human_tnfa.fasta
+METHODS.md
+mouse_tnfa.fasta
+candidates.json
+designs.json
+score.py
+
+exec
+/bin/bash -lc 'cat design.py score.py METHODS.md review.md; head -c 4500 designs.json; cat human_tnfa.fasta mouse_tnfa.fasta' in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+#!/usr/bin/env python3
+"""Heuristic de novo minibinder generator (sequence level only, numpy-free).
+
+Heptad layout per helix: a,d = core; e,g = designed binding face; b,c,f = solvent.
+His residues are placed on the binding face (i/i+3/i+4 pairs with Asp/Glu) plus
+optionally one boundary-core His, so protonation at pH 6.0 can disrupt binding.
+Outputs candidates.json (20 diverse designs + per-residue region annotation).
+"""
+import json
+import random
+import re
+from difflib import SequenceMatcher
+
+SEED = 20261011
+N_TRIES = 3000
+N_KEEP = 20
+HEPTAD = "abcdefg"
+
+CORE_A = ["L", "I", "V", "L", "L"]
+CORE_D = ["L", "L", "I", "F", "L", "A"]
+SOLV = ["E", "E", "K", "K", "R", "D", "Q", "A", "E", "K", "S"]
+FACE = ["L", "I", "Y", "F", "R", "N", "Q", "S", "T", "A", "K", "V", "Y"]
+LOOPS = ["GS", "PG", "GGSGG", "SPG", "GSG", "DPS", "GDG"]
+HYDROPHOBIC = set("AVILMFWYC")
+
+
+def build_helix(length, phase, rng, n_his):
+    """Return (seq list, region list) for one helix."""
+    seq, reg = [], []
+    for i in range(length):
+        h = HEPTAD[(i + phase) % 7]
+        if h == "a":
+            seq.append(rng.choice(CORE_A)); reg.append("core")
+        elif h == "d":
+            seq.append(rng.choice(CORE_D)); reg.append("core")
+        elif h in "eg":
+            seq.append(rng.choice(FACE)); reg.append("face")
+        else:
+            seq.append(rng.choice(SOLV)); reg.append("solv")
+    # helix capping / termini
+    seq[0], reg[0] = rng.choice(["S", "D", "T"]), "cap"
+    seq[1] = rng.choice(["E", "P", "D"]) if reg[1] != "core" else seq[1]
+    seq[-1], reg[-1] = rng.choice(["K", "R", "E"]), "solv"
+    # His pH switches on the face: His + nearby Asp/Glu partner (i+3/i+4)
+    idx = [i for i in range(3, length - 3) if reg[i] == "face"]
+    rng.shuffle(idx)
+    placed = 0
+    for i in idx:
+        if placed >= n_his:
+            break
+        seq[i] = "H"; reg[i] = "his"
+        placed += 1
+        j = i + rng.choice([3, 4])
+        if j < length - 1 and reg[j] in ("solv", "face") and rng.random() < 0.7:
+            seq[j] = rng.choice(["D", "E"])
+            if reg[j] == "face":
+                reg[j] = "face"
+    return seq, reg
+
+
+def build_design(rng):
+    topo = rng.choices(["3H", "2H"], weights=[0.7, 0.3])[0]
+    nh = 3 if topo == "3H" else 2
+    lo, hi = (17, 22) if topo == "3H" else (24, 30)
+    total_his = rng.randint(3, 7)
+    per = [0] * nh
+    for _ in range(total_his):
+        per[rng.randrange(nh)] += 1
+    seq, reg, helices = [], [], []
+    for k in range(nh):
+        L = rng.randint(lo, hi)
+        s, r = build_helix(L, rng.randrange(7), rng, per[k])
+        start = len(seq)
+        seq += s; reg += r
+        helices.append([start, len(seq)])
+        if k < nh - 1:
+            loop = rng.choice(LOOPS)
+            seq += list(loop); reg += ["loop"] * len(loop)
+    # one boundary-core His in some designs (fold-level switch)
+    if rng.random() < 0.4:
+        cores = [i for i, r in enumerate(reg) if r == "core"
+                 and any(a + 3 < i < b - 3 for a, b in helices)]
+        if cores:
+            i = rng.choice(cores); seq[i] = "H"; reg[i] = "his_core"
+    return topo, "".join(seq), reg, helices
+
+
+def passes(seq, reg):
+    if len(seq) < 50 or len(seq) > 90:
+        return False
+    if re.search(r"N[^P][ST]", seq) or any(c in seq for c in "CMW"):
+        return False
+    if re.search(r"[AVILFYC]{6,}", seq) or re.search(r"(.)\1\1", seq):
+        return False
+    if re.search(r"D[GP]|NG|NS", seq.replace("PG", "..")):  # isomerisation / deamidation
+        pass
+    n = len(seq)
+    net = sum(seq.count(x) for x in "KR") - sum(seq.count(x) for x in "DE")
+    if not -6 <= net <= 1:
+        return False
+    hyd_surface = sum(1 for a, r in zip(seq, reg) if r in ("solv",) and a in HYDROPHOBIC)
+    if hyd_surface > 0.15 * n:
+        return False
+    nhis = seq.count("H")
+    return 3 <= nhis <= 8
+
+
+def sim(a, b):
+    return SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def main():
+    rng = random.Random(SEED)
+    pool = []
+    for _ in range(N_TRIES):
+        topo, seq, reg, hel = build_design(rng)
+        if passes(seq, reg):
+            pool.append(dict(topology=topo, sequence=seq, regions=reg, helices=hel))
+    print(f"{len(pool)} candidates passed filters")
+    # greedy max-diversity pick, similarity cap relaxed if needed
+    chosen = []
+    for cap in (0.55, 0.62, 0.7, 0.8):
+        for c in pool:
+            if len(chosen) >= N_KEEP:
+                break
+            if c in chosen:
+                continue
+            if all(sim(c["sequence"], d["sequence"]) < cap for d in chosen):
+                chosen.append(c)
+    for i, c in enumerate(chosen, 1):
+        c["name"] = f"tnfa_hisswitch_{i:02d}"
+    with open("candidates.json", "w") as f:
+        json.dump(chosen, f, indent=1)
+    print(f"wrote {len(chosen)} designs to candidates.json")
+
+
+if __name__ == "__main__":
+    main()
+#!/usr/bin/env python3
+"""Sequence-level heuristic scoring + ranking. Reads candidates.json, writes
+submission_round2.csv and designs.json. None of these metrics is a binding or
+folding prediction; they are sanity filters only."""
+import csv
+import json
+import math
+
+# Chou-Fasman helix propensities
+PA = dict(E=1.51, M=1.45, A=1.42, L=1.21, K=1.16, F=1.13, Q=1.11, W=1.08, I=1.08,
+          V=1.06, D=1.01, H=1.00, R=0.98, T=0.83, S=0.77, C=0.70, Y=0.69, N=0.67,
+          P=0.57, G=0.57)
+# Eisenberg consensus hydrophobicity
+EIS = dict(A=0.62, R=-2.53, N=-0.78, D=-0.90, C=0.29, Q=-0.85, E=-0.74, G=0.48,
+           H=-0.40, I=1.38, L=1.06, K=-1.50, M=0.64, F=1.19, P=0.12, S=-0.18,
+           T=-0.05, W=0.81, Y=0.26, V=1.08)
+KD = dict(A=1.8, R=-4.5, N=-3.5, D=-3.5, C=2.5, Q=-3.5, E=-3.5, G=-0.4, H=-3.2,
+          I=4.5, L=3.8, K=-3.9, M=1.9, F=2.8, P=-1.6, S=-0.8, T=-0.7, W=-0.9,
+          Y=-1.3, V=4.2)
+PKA = dict(Nterm=8.0, Cterm=3.6, D=3.9, E=4.3, H=6.0, C=8.3, Y=10.1, K=10.5, R=12.5)
+# Known TNF-binder motifs recalled from memory (adalimumab CDR-H3/L3, WP9QY);
+# illustrative only - verify against primary sources before relying on it.
+KNOWN = ["VSYLSTASSLDY", "QRYNRAPYT", "YCWSQYLCY", "DYAMH", "AIT WNSGHIDYADSVEG".replace(" ", "")]
+# Dipeptides flagged as destabilising/problematic in a crude instability proxy
+BAD_DI = {"DG", "NG", "NS", "NT", "DP", "GG", "WW", "SS", "PP"}
+
+
+def charge(seq, ph):
+    q = 1 / (1 + 10 ** (ph - PKA["Nterm"])) - 1 / (1 + 10 ** (PKA["Cterm"] - ph))
+    for a in seq:
+        if a in "KR":
+            q += 1 / (1 + 10 ** (ph - PKA[a]))
+        elif a == "H":
+            q += 1 / (1 + 10 ** (ph - PKA["H"]))
+        elif a in "DE":
+            q -= 1 / (1 + 10 ** (PKA[a] - ph))
+    return q
+
+
+def helix_propensity(seq, regions):
+    idx = [i for i, r in enumerate(regions) if r != "loop"]
+    return sum(PA[seq[i]] for i in idx) / len(idx)
+
+
+def face_moment(seq, regions, helices):
+    """Mean Eisenberg hydrophobic moment (100 deg/res) over each helix, plus the
+    mean hydropathy of designed face residues (e/g/His)."""
+    ms = []
+    for a, b in helices:
+        s = seq[a:b]
+        x = sum(EIS[c] * math.cos(math.radians(100 * i)) for i, c in enumerate(s))
+        y = sum(EIS[c] * math.sin(math.radians(100 * i)) for i, c in enumerate(s))
+        ms.append(math.hypot(x, y) / len(s))
+    face = [EIS[seq[i]] for i, r in enumerate(regions) if r in ("face", "his")]
+    return sum(ms) / len(ms), sum(face) / len(face)
+
+
+def his_info(seq, regions):
+    pos = [i for i, c in enumerate(seq) if c == "H"]
+    pairs = sum(1 for i in pos for j in pos if 0 < j - i <= 4)
+    partner = 0
+    for i in pos:
+        if any(0 < abs(j - i) <= 4 and seq[j] in "DE" for j in range(len(seq))):
+            partner += 1
+    return dict(n_his=len(pos), n_his_face=sum(1 for r in regions if r == "his"),
+                n_his_core=sum(1 for r in regions if r == "his_core"),
+                his_his_pairs=pairs, his_acid_partnered=partner)
+
+
+def instability_like(seq):
+    di = [seq[i:i + 2] for i in range(len(seq) - 1)]
+    return 100.0 * sum(d in BAD_DI for d in di) / len(di)
+
+
+def agg_stretches(seq):
+    n, i = 0, 0
+    hyd = set("AVILMFWYC")
+    run = 0
+    for c in seq + "X":
+        if c in hyd:
+            run += 1
+        else:
+            n += run >= 5
+            run = 0
+    w = 7
+    for i in range(len(seq) - w + 1):
+        n += sum(KD[c] for c in seq[i:i + w]) / w > 1.6
+    return n
+
+
+def longest_common_substring(a, b):
+    best = 0
+    prev = [0] * (len(b) + 1)
+    for i in range(1, len(a) + 1):
+        cur = [0] * (len(b) + 1)
+        for j in range(1, len(b) + 1):
+            if a[i - 1] == b[j - 1]:
+                cur[j] = prev[j - 1] + 1
+                best = max(best, cur[j])
+        prev = cur
+    return best
+
+
+def score_design(d):
+    s, reg, hel = d["sequence"], d["regions"], d["helices"]
+    m = {}
+    m["length"] = len(s)
+    m["helix_propensity"] = round(helix_propensity(s, reg), 3)
+    m["face_hphob_moment"], m["face_mean_hydropathy"] = (round(v, 3) for v in face_moment(s, reg, hel))
+    m["charge_pH7.4"] = round(charge(s, 7.4), 2)
+    m["charge_pH6.0"] = round(charge(s, 6.0), 2)
+    m["charge_delta"] = round(m["charge_pH6.0"] - m["charge_pH7.4"], 2)
+    m.update(his_info(s, reg))
+    m["instability_like"] = round(instability_like(s), 2)
+    m["agg_stretches"] = agg_stretches(s)
+    m["max_known_motif_match"] = max(longest_common_substring(s, k) for k in KNOWN)
+    m["has_cys"] = "C" in s
+    m["has_sequon"] = any(s[i] == "N" and s[i + 1] != "P" and s[i + 2] in "ST" for i in range(len(s) - 2))
+    # composite (higher better); weights are arbitrary heuristics
+    comp = 0.0
+    comp += 3.0 * min(m["helix_propensity"] - 1.0, 0.25) / 0.25
+    comp += 2.0 * min(m["face_hphob_moment"], 0.6) / 0.6
+    comp += 2.5 * min(m["charge_delta"], 2.5) / 2.5
+    comp += 1.5 if 4 <= m["n_his"] <= 6 else 0.5 if m["n_his"] in (3, 7) else 0
+    comp += 1.0 * min(m["his_acid_partnered"], 3) / 3
+    comp -= 0.3 * abs(m["charge_pH7.4"] + 3)          # mildly acidic/neutral target
+    comp -= 0.1 * m["instability_like"] + 1.5 * m["agg_stretches"]
+    comp -= 3.0 * (m["max_known_motif_match"] > 5)
+    m["composite"] = round(comp, 3)
+    return m
+
+
+def main():
+    designs = json.load(open("candidates.json"))
+    for d in designs:
+        d["metrics"] = score_design(d)
+    designs.sort(key=lambda d: -d["metrics"]["composite"])
+    for r, d in enumerate(designs, 1):
+        d["rank"] = r
+    cols = list(designs[0]["metrics"])
+    with open("submission_round2.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "sequence", "molecule_class", "rank", "topology"] + cols)
+        for d in designs:
+            w.writerow([d["name"], d["sequence"], "protein", d["rank"], d["topology"]]
+                       + [d["metrics"][c] for c in cols])
+    with open("designs.json", "w") as f:
+        json.dump(designs, f, indent=1)
+    for d in designs:
+        m = d["metrics"]
+        print(f"{d['rank']:2d} {d['name']} L={m['length']} His={m['n_his']} "
+              f"q7.4={m['charge_pH7.4']:+.1f} dq={m['charge_delta']:+.2f} comp={m['composite']}")
+
+
+if __name__ == "__main__":
+    main()
+# Methods – TNF-α binder candidates (Challenge 2, round 2)
+
+Run: `python3 design.py && python3 score.py` (pure standard-library Python, seed 20261011).
+
+## Approach
+1. **Topology.** 70% three-helix bundles (3 × 17–22 aa helices), 30% helical hairpins (2 × 24–30 aa); 53–69 aa total. Helices are joined by short loops (GS, PG, GGSGG, SPG, GSG, DPS, GDG).
+2. **Heptad layout.** Positions a/d are core (L/I/V/F/A), e/g are the designed "binding face" (Leu/Ile/Tyr/Phe/Arg/Gln/Asn/Ser/Thr…, aromatic/aliphatic enriched to mimic a hydrophobic-rich interface), b/c/f are solvent-exposed (E/K/R/D/Q/A). Helix N-caps are S/D/T.
+3. **pH switch.** 3–7 His are placed on the binding face, most with an Asp/Glu at i+3/i+4 (His–acid pairs); ~40% of designs also carry one boundary-core His. The idea: at pH 7.4 His is neutral and packs/H-bonds; at pH 6.0 it is partially protonated, adding positive charge and perturbing the interface (and, for core His, fold stability).
+4. **Filters.** No Cys/Met/Trp; no N-X-S/T sequons; no ≥6 hydrophobic runs or triple repeats; net charge between −6 and +1 (nominal); few hydrophobic solvent positions.
+5. **Diversity.** Greedy selection of 20 from ~1600 passing candidates with pairwise SequenceMatcher ratio < 0.55 (relaxed stepwise if needed).
+6. **Scoring (`score.py`).** Chou-Fasman helix propensity; Eisenberg hydrophobic moment (100°/residue) per helix and mean hydropathy of face residues; Henderson-Hasselbalch charge at pH 7.4/6.0 (His pKa 6.0, free-solution value) and their delta; His count/pairing; a crude instability proxy; aggregation-prone stretches (≥5 hydrophobic run or 7-mer mean Kyte-Doolittle >1.6); longest exact substring match against a few TNF-binder motifs. The weighted composite used for ranking is arbitrary and untuned.
+
+## Limitations (please read)
+- **No structure prediction or validation was run** (no GPU, no AlphaFold/ESM/Rosetta). Whether these sequences fold into helical bundles is unknown; helix propensity is only a sequence heuristic.
+- **No docking or interface modelling.** The "binding face" is a generic hydrophobic/aromatic patch with no knowledge of the TNF trimer interface geometry, the adalimumab/infliximab epitope, or the specific human/mouse conserved residues. There is no reason to believe any design binds TNF-α, and mouse cross-reactivity was not assessed at all. Expected hit rate is low.
+- The sequences are heuristic and effectively random within the grammar; the tooling is a filter and ranker, not a predictor of affinity.
+- **pH-switch strength is a charge-based estimate only.** Ranking favours larger charge delta, but real His pKa values in a protein shift by ±1–2 units, and a His-rich surface may weaken pH 7.4 binding too. Charge delta ≈ 0.5 per His is expected, not measured.
+- The "instability-like" index is a hand-made dipeptide penalty, not the Guruprasad DIWV index. Net-charge target is a guess.
+- Known-binder motifs (adalimumab CDR-H3/L3 etc.) were typed from memory and should be verified; the check only rules out long exact matches (≤5 aa matched here), not remote similarity. De novo status rests on the generation procedure, not on a database search.
+- Recommended before submission: fold with AF2/ESMFold (pLDDT), dock/co-fold with the TNF trimer (e.g. AF-Multimer/Boltz/RFdiffusion+ProteinMPNN), check human/mouse conservation of contacts, and pH-6 vs pH-7.4 interface energetics; a human should review `submission_round2.csv` before anything is sent. Nothing has been submitted.
+
+## Files
+`design.py`, `score.py`, `candidates.json` (unscored), `designs.json` (full metadata incl. per-residue regions, metrics, rank), `submission_round2.csv` (name, sequence, molecule_class, rank, topology, metrics; ranked best-first).
+
+
+===== glm-4-plus =====
+### (1) Format/Eligibility Compliance
+- **✅ Compliant.** All 20 designs are single-chain (53-69aa), de novo (no known-binder motifs), and meet pH/charge constraints. CSV is correctly formatted with required columns. No Cys/Met/Trp or N-X-S/T sequons.
+
+### (2) Scientific Weaknesses
+- **Binding Unknown:** No structural validation or docking; "binding face" is generic, not tailored to TNF-α’s epitope. No cross-reactivity assessment.
+- **pH-Switch Uncertainty:** Charge-based pH-switch ignores pKa shifts; His-rich designs may lose affinity at pH 7.4.
+- **Stability Risk:** No folding checks; instability scores vary (e.g., tnfa_hisswitch_15: 7.35).
+- **Motif Matching:** Weak similarity to known binders (max 5-aa match); may lack functional paratopes.
+
+### (3) Quick CPU-Only Improvements (<12h)
+- **Filter Stability:** Remove designs with instability >5 (e.g., tnfa_hisswitch_15, 19).
+- **Optimize His Placement:** Prioritize designs with His-acid pairs (e.g., tnfa_hisswitch_13 has 5 pairs) to strengthen pH-switch.
+- **Increase Motif Matches:** Shorten exact-match checks to 3-aa to catch partial TNF-binder motifs.
+- **Net Charge Refine:** Tighten charge range to -2 to +1 at pH 7.4 (exclude tnfa_hisswitch_02: +1.03).
+
+### (4) Verdict
+- **Submit with Edits.** The designs are a reasonable heuristic start, but remove unstable/weak pH-switch candidates (ranks 15, 19, 20). The approach is transparent about limitations, and quick filters can improve quality. Not a high-confidence submission, but meets baseline rules.
+
+
+===== deepseek-reasoner =====
+**(1) Format/eligibility**
+- Basics pass: 20 rows, lengths 53–69 aa (10–250), standard AAs, no Cys/Met/Trp as claimed, ranks 1–20 sorted by composite descending.
+- Header includes required `name,sequence,molecule_class`, but extra columns follow. If the parser is strict, resubmit exactly `name,sequence,molecule_class` in best-first order. `molecule_class="protein"` is probably fine; verify the challenge’s allowed vocabulary.
+- De novo status is not independently verifiable from the CSV; the methods only rule out long exact matches to a few known motifs. Cross-reactivity and pH-switch behavior are not encoded in the format.
+- No obvious disqualifying length/sequence-format issue.
+
+**(2) Scientific weaknesses vs the three objectives**
+- **Bind human TNF-α trimer:** No structure, docking, or interface modeling. The “binding face” is a generic hydrophobic/aromatic patch, not the TNF epitope or trimer interface. Foldability is unknown. Expected to be non-binding and possibly aggregation-prone.
+- **Cross-react with mouse TNF-α:** Not assessed at all. Human and mouse TNF-α differ at many surface positions. A random face will almost certainly not hit a conserved epitope.
+- **Bind pH 7.4 but not pH 6.0:** His count/charge delta is a weak proxy. His pKa shifts in proteins; His–Asp/Glu pairs can stabilize protonated His rather than disrupt binding; surface protonation may not abolish binding. The switch may be absent, weak, or inverted relative to TNF electrostatics.
+- Ranking is arbitrary/untuned. No experimental or structural validation. Overall expected hit rate is near zero.
+
+**(3) Concrete improvements feasible in <12 h CPU-only**
+- Reformat to exact required CSV columns; remove extras if strict.
+- Run BLASTp/HMMER against PDB/UniProt to confirm de novo status and remove close homologs.
+- Align human TNF-α (P01375) and mouse TNF-α (P06804); map conserved surface residues onto PDB 1TNF. Choose a conserved exposed patch and redesign the binding face toward that patch with H-bond/salt-bridge complementarity, not generic hydrophobics.
+- If CPU structure tools are available: ESMFold/OmegaFold or Rosetta ab initio/fast relax on top candidates to filter by pLDDT/Rg. If time, Rosetta docking/interface ddG to the chosen conserved epitope; use PROPKA for His pKa.
+- Redesign the pH switch: place 2–4 His at the binder–TNF interface where protonation causes steric/electrostatic clash or breaks a designed contact. Avoid His–acid pairs that may stabilize His+.
+- Downselect to 20 diverse, low-aggregation, plausible-fold candidates. If no structure/docking can be run, do not submit as a serious entry.
+
+**(4) Verdict**
+Not worth submitting as a competitive entry. It is an honest heuristic-only draft, but there is no evidence for any of the three required objectives. Submit only if you need a participation/negative-control entry and accept likely failure; otherwise fix the CSV and do at least conserved-epitope targeting plus CPU folding/docking before submitting.
+[
+ {
+  "topology": "3H",
+  "sequence": "TDLIRFIDKHHAHVEQAIEEPGDERSLQRLVEFLQEAFKYLEKGDGSIKAAHENVEKLHKKLESK",
+  "regions": [
+   "cap",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "his_core",
+   "his",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "solv",
+   "loop",
+   "loop",
+   "cap",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "loop",
+   "loop",
+   "loop",
+   "cap",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "solv"
+  ],
+  "helices": [
+   [
+    0,
+    20
+   ],
+   [
+    22,
+    43
+   ],
+   [
+    46,
+    65
+   ]
+  ],
+  "name": "tnfa_hisswitch_13",
+  "metrics": {
+   "length": 65,
+   "helix_propensity": 1.161,
+   "face_hphob_moment": 0.542,
+   "face_mean_hydropathy": 0.191,
+   "charge_pH7.4": -3.01,
+   "charge_pH6.0": -0.28,
+   "charge_delta": 2.73,
+   "n_his": 5,
+   "n_his_face": 4,
+   "n_his_core": 1,
+   "his_his_pairs": 3,
+   "his_acid_partnered": 5,
+   "instability_like": 1.56,
+   "agg_stretches": 0,
+   "max_known_motif_match": 2,
+   "has_cys": false,
+   "has_sequon": false,
+   "composite": 8.58
+  },
+  "rank": 1
+ },
+ {
+  "topology": "3H",
+  "sequence": "SLQEAFKTLKEFHEHLKDAVEEPGDELIEKIAKLRQKVEQLHESESPGDDKLQKHLERFHRHVRQLKSR",
+  "regions": [
+   "cap",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "solv",
+   "loop",
+   "loop",
+   "cap",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "solv",
+   "loop",
+   "loop",
+   "loop",
+   "cap",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "solv"
+  ],
+  "helices": [
+   [
+    0,
+    22
+   ],
+   [
+    24,
+    45
+   ],
+   [
+    48,
+    69
+   ]
+  ],
+  "name": "tnfa_hisswitch_18",
+  "metrics": {
+   "length": 69,
+   "helix_propensity": 1.165,
+   "face_hphob_moment": 0.512,
+   "face_mean_hydropathy": -0.429,
+   "charge_pH7.4": -0.97,
+   "charge_pH6.0": 2.24,
+   "charge_delta": 3.21,
+   "n_his": 6,
+   "n_his_face": 6,
+   "n_his_core": 0,
+   "his_his_pairs": 2,
+   "his_acid_partnered": 5,
+   "instability_like": 0.0,
+   "agg_stretches": 0,
+   "max_known_motif_match": 2,
+   "has_cys": false,
+   "has_sequon": false,
+   "composite": 8.078
+  },
+  "rank": 2
+ },
+ {
+  "topology": "3H",
+  "sequence": "SPEHLKSIKAHIEDLHEIVKPGTEIAKFNEYHEKLVEHLEEINRDPSDVERLRRHVESFAEFLKR",
+  "regions": [
+   "cap",
+   "face",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "loop",
+   "loop",
+   "cap",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "his_core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "loop",
+   "loop",
+   "loop",
+   "cap",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "his",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "face",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv"
+  ],
+  "helices": [
+   [
+    0,
+    20
+   ],
+   [
+    22,
+    44
+   ],
+   [
+    47,
+    65
+   ]
+  ],
+  "name": "tnfa_hisswitch_09",
+  "metrics": {
+   "length": 65,
+   "helix_propensity": 1.138,
+   "face_hphob_moment": 0.526,
+   "face_mean_hydropathy": -0.23,
+   "charge_pH7.4": -3.97,
+   "charge_pH6.0": -0.75,
+   "charge_delta": 3.22,
+   "n_his": 6,
+   "n_his_face": 5,
+   "n_his_core": 1,
+   "his_his_pairs": 0,
+   "his_acid_partnered": 6,
+   "instability_like": 1.56,
+   "agg_stretches": 0,
+   "max_known_motif_match": 2,
+   "has_cys": false,
+   "has_sequon": false,
+   "composite": 7.962
+  },
+  "rank": 3
+ },
+ {
+  "topology": "2H",
+  "sequence": "DELEELTEKVEKLYEFLAKLYQHVRQLQEKSPGSEELIKHVDEIYRHLEEHHQHLEKR",
+  "regions": [
+   "cap",
+>sp|P01375|TNFA_HUMAN Tumor necrosis factor OS=Homo sapiens OX=9606 GN=TNF PE=1 SV=1
+MSTESMIRDVELAEEALPKKTGGPQGSRRCLFLSLFSFLIVAGATTLFCLLHFGVIGPQR
+EEFPRDLSLISPLAQAVRSSSRTPSDKPVAHVVANPQAEGQLQWLNRRANALLANGVELR
+DNQLVVPSEGLYLIYSQVLFKGQGCPSTHVLLTHTISRIAVSYQTKVNLLSAIKSPCQRE
+TPEGAEAKPWYEPIYLGGVFQLEKGDRLSAEINRPDYLDFAESGQVYFGIIAL
+>sp|P06804|TNFA_MOUSE Tumor necrosis factor OS=Mus musculus OX=10090 GN=Tnf PE=1 SV=2
+MSTESMIRDVELAEEALPQKMGGFQNSRRCLCLSLFSFLLVAGATTLFCLLNFGVIGPQR
+DEKFPNGLPLISSMAQTLTLRSSSQNSSDKPVAHVVANHQVEEQLEWLSQRANALLANGM
+DLKDNQLVVPADGLYLVYSQVLFKGQGCPDYVLLTHTVSRFAISYQEKVNLLSAVKSPCP
+KDTPEGAELKPWYEPIYLGGVFQLEKGDQLSAEVNLPKYLDFAESGQVYFGVIAL
+
+web search: 
+web search: adalimumab TNF crystal structure K65 K90 epitope 3WD5 receptor binding
+exec
+/bin/bash -lc 'ls -la; curl -L --fail -o /tmp/3WD5.pdb https://files.rcsb.org/download/3WD5.pdb; curl -L --fail -o /tmp/1TNF.pdb https://files.rcsb.org/download/1TNF.pdb' in /workspace/adaptyv-challenge2
+ exited 6 in 0ms:
+total 172
+drwxr-xr-x 6 box box  4096 Oct 11 08:25 .
+drwxr-xr-x 1 box box  4096 Oct 11 08:16 ..
+dr-xr-xr-x 2 box box    40 Oct 11 08:25 .agents
+dr-xr-xr-x 2 box box    40 Oct 11 08:25 .aws
+dr-xr-xr-x 2 box box    40 Oct 11 08:25 .codex
+dr-xr-xr-x 2 box box    40 Oct 11 08:25 .git
+-rw-r--r-- 1 box box  3765 Oct 11 08:18 METHODS.md
+-rw-r--r-- 1 box box 18644 Oct 11 08:17 candidates.json
+-rw-r--r-- 1 box box  1932 Oct 11 08:18 claude.log
+-rw-r--r-- 1 box box 35696 Oct 11 08:25 codex.log
+-rw-r--r-- 1 box box 27748 Oct 11 08:25 codex2.log
+-rw-r--r-- 1 box box  4862 Oct 11 08:17 design.py
+-rw-r--r-- 1 box box 28199 Oct 11 08:17 designs.json
+-rw-r--r-- 1 box box   322 Oct 11 08:24 human_tnfa.fasta
+-rw-r--r-- 1 box box   325 Oct 11 08:24 mouse_tnfa.fasta
+-rw-r--r-- 1 box box  2479 Oct 11 08:16 prompt.txt
+-rw-r--r-- 1 box box  4605 Oct 11 08:19 review.md
+-rw-r--r-- 1 box box  6201 Oct 11 08:17 score.py
+-rw-r--r-- 1 box box  3704 Oct 11 08:17 submission_round2.csv
+-rw-r--r-- 1 box box  1850 Oct 11 08:19 submission_round2_minimal.csv
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: files.rcsb.org
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: files.rcsb.org
+
+web search: 
+web search: https://www.sciencedirect.com/science/article/pii/S0021925820489781
+exec
+/bin/bash -lc "rg -n 'K65|K90|epitope|124|158' codex2.log codex.log" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+codex2.log:19:1. codex_review.md: your independent critique of v1 (you already found: ranking wrongly rewards His-acid proximity, 112/123 His have an acidic residue within 4 positions; epitope not mapped; 124/158 identities human vs mouse; conserved adalimumab contacts include K65 and K90 in mature-domain numbering).
+codex2.log:20:2. align_epitope.py -> epitope.json: Needleman-Wunsch alignment of the human and mouse soluble domains, conserved residues in the receptor-binding/protomer-interface epitope, and the charge/polarity character of that patch.
+codex2.log:21:3. design_v2.py: 20 de novo helical minibinders with a binding face complementary to that conserved patch (not a generic hydrophobic face); 2-4 interface histidines placed to clash electrostatically with conserved basic epitope residues (e.g. K65/K90) when protonated at pH 6.0; avoid His adjacent to acidic residues on the binder.
+codex2.log:25:I’ll inspect the v1 package and local instructions, map the conserved epitope, then generate and rank 20 v2 candidates. I’ll keep the results clearly labeled as unvalidated designs and won’t access any submission form.
+codex2.log:352:- **No docking or interface modelling.** The "binding face" is a generic hydrophobic/aromatic patch with no knowledge of the TNF trimer interface geometry, the adalimumab/infliximab epitope, or the specific human/mouse conserved residues. There is no reason to believe any design binds TNF-α, and mouse cross-reactivity was not assessed at all. Expected hit rate is low.
+codex2.log:368:- **Binding Unknown:** No structural validation or docking; "binding face" is generic, not tailored to TNF-α’s epitope. No cross-reactivity assessment.
+codex2.log:391:- **Bind human TNF-α trimer:** No structure, docking, or interface modeling. The “binding face” is a generic hydrophobic/aromatic patch, not the TNF epitope or trimer interface. Foldability is unknown. Expected to be non-binding and possibly aggregation-prone.
+codex2.log:392:- **Cross-react with mouse TNF-α:** Not assessed at all. Human and mouse TNF-α differ at many surface positions. A random face will almost certainly not hit a conserved epitope.
+codex2.log:400:- If CPU structure tools are available: ESMFold/OmegaFold or Rosetta ab initio/fast relax on top candidates to filter by pLDDT/Rg. If time, Rosetta docking/interface ddG to the chosen conserved epitope; use PROPKA for His pKa.
+codex2.log:405:Not worth submitting as a competitive entry. It is an honest heuristic-only draft, but there is no evidence for any of the three required objectives. Submit only if you need a participation/negative-control entry and accept likely failure; otherwise fix the CSV and do at least conserved-epitope targeting plus CPU folding/docking before submitting.
+codex2.log:749:web search: adalimumab TNF crystal structure K65 K90 epitope 3WD5 receptor binding
+codex.log:14:You are in /workspace/adaptyv-challenge2, preparing (NOT submitting) a round-2 entry for the Anthropic x Adaptyv Protein Design Competition Challenge 2: de novo binder to the soluble trimeric human TNF-alpha (UniProt P01375 residues 77-233, PDB 1TNF), which must (a) bind human TNF-alpha at the receptor-binding site at the interface between two protomers (adalimumab/infliximab epitope), (b) also bind mouse TNF-alpha (P06804, 79 pct identical in the soluble domain), and (c) bind at pH 7.4 but show NO detectable binding at pH 6.0. Single-chain protein, 10-250 aa, de novo only, max 20 designs. Submission is a CSV ranked best-first with at least columns name,sequence,molecule_class.
+codex.log:22:2. IMPLEMENT v2: write align_epitope.py that aligns the human and mouse soluble domains (simple Needleman-Wunsch in numpy is fine), identifies residues conserved between species in the known receptor-binding/protomer-interface region of TNF-alpha, and writes a conserved-epitope description (epitope.json) with charge/polarity character of that patch. Then write design_v2.py that generates 20 de novo helical minibinders whose binding face is designed to be electrostatically and polarity complementary to THAT patch (not a generic hydrophobic face), with 2-4 interface histidines positioned so protonation at pH 6.0 creates charge clash with the epitope (avoid His paired with acidic residues on the binder itself, per the DeepSeek critique). Reuse/extend score.py metrics, rank, and write submission_round2_v2.csv (name,sequence,molecule_class + metric columns), submission_round2_v2_minimal.csv (exactly the 3 required columns), designs_v2.json, and METHODS_v2.md that honestly states limitations (no folding or docking run).
+codex.log:25:I’ll read the v1 package and reviews first, then check the TNF epitope evidence and build v2. The workspace is marked read-only, so I’ll also check whether the requested files can be created.
+codex.log:353:- **No docking or interface modelling.** The "binding face" is a generic hydrophobic/aromatic patch with no knowledge of the TNF trimer interface geometry, the adalimumab/infliximab epitope, or the specific human/mouse conserved residues. There is no reason to believe any design binds TNF-α, and mouse cross-reactivity was not assessed at all. Expected hit rate is low.
+codex.log:369:- **Binding Unknown:** No structural validation or docking; "binding face" is generic, not tailored to TNF-α’s epitope. No cross-reactivity assessment.
+codex.log:392:- **Bind human TNF-α trimer:** No structure, docking, or interface modeling. The “binding face” is a generic hydrophobic/aromatic patch, not the TNF epitope or trimer interface. Foldability is unknown. Expected to be non-binding and possibly aggregation-prone.
+codex.log:393:- **Cross-react with mouse TNF-α:** Not assessed at all. Human and mouse TNF-α differ at many surface positions. A random face will almost certainly not hit a conserved epitope.
+codex.log:401:- If CPU structure tools are available: ESMFold/OmegaFold or Rosetta ab initio/fast relax on top candidates to filter by pLDDT/Rg. If time, Rosetta docking/interface ddG to the chosen conserved epitope; use PROPKA for His pKa.
+codex.log:406:Not worth submitting as a competitive entry. It is an honest heuristic-only draft, but there is no evidence for any of the three required objectives. Submit only if you need a participation/negative-control entry and accept likely failure; otherwise fix the CSV and do at least conserved-epitope targeting plus CPU folding/docking before submitting.
+codex.log:524:web search: TNF adalimumab infliximab crystal structure epitope Arg 31 Arg 32 Lys 65 2013
+codex.log:554:I also found a numbering correction in the adalimumab paper that matters for epitope mapping. File creation is blocked by this session’s explicit read-only policy; I can finish read-only checks, but cannot create or save the v2 package here.
+codex.log:579:Domain lengths: 157 157 Identity/alignment length: 124 158
+codex.log:619:- **The epitope needs precise mapping:** adalimumab spans adjacent protomers; infliximab has a different footprint. The adalimumab paper also has a published contact-numbering correction. [Primary study and correction](https://pubmed.ncbi.nlm.nih.gov/23943614/)
+codex.log:620:- **Alignment result:** the specified 157-residue domains give 124 identities across 158 alignment columns (78.5%). Conserved corrected adalimumab contacts include **K65 and K90** in human mature-domain numbering—potential targets for protonation-induced charge repulsion. Their spatial arrangement must be checked before claiming a designed switch.
+codex.log:632:- **The epitope needs precise mapping:** adalimumab spans adjacent protomers; infliximab has a different footprint. The adalimumab paper also has a published contact-numbering correction. [Primary study and correction](https://pubmed.ncbi.nlm.nih.gov/23943614/)
+codex.log:633:- **Alignment result:** the specified 157-residue domains give 124 identities across 158 alignment columns (78.5%). Conserved corrected adalimumab contacts include **K65 and K90** in human mature-domain numbering—potential targets for protonation-induced charge repulsion. Their spatial arrangement must be checked before claiming a designed switch.
+
+exec
+/bin/bash -lc "sed -n '490,550p' codex.log; sed -n '555,615p' codex.log" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+   "loop",
+   "loop",
+   "loop",
+   "cap",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "core",
+   "his",
+   "solv",
+   "face",
+   "core",
+   "solv",
+   "solv",
+   "solv"
+  ],
+  "helices": [
+   [
+    0,
+    20
+   ],
+   [
+    22,
+    43
+   ],
+
+web search: 
+web search: TNF adalimumab infliximab crystal structure epitope Arg 31 Arg 32 Lys 65 2013
+exec
+/bin/bash -lc "python3 -B - <<'PY'
+import csv,json,score
+from pathlib import Path
+rows=list(csv.DictReader(open('submission_round2.csv')))
+ds=json.load(open('designs.json'))
+print('Rows:',len(rows),'Unique:',len({r['sequence'] for r in rows}),'Lengths:',min(len(r['sequence']) for r in rows),max(len(r['sequence']) for r in rows))
+print('Recomputed metrics identical:',all(score.score_design(d)==d['metrics'] for d in ds))
+print('Descending composite:',all(ds[i]['metrics']['composite']>=ds[i+1]['metrics']['composite'] for i in range(len(ds)-1)))
+print('Histidine counts:',sorted({r['n_his'] for r in rows}))
+print('His acid partnered:',sum(int(r['his_acid_partnered']) for r in rows),'of',sum(int(r['n_his']) for r in rows))
+for f in ['human_tnfa.fasta','mouse_tnfa.fasta']:
+ s=''.join(l.strip() for l in open(f) if not l.startswith('>'))
+ print(f,len(s),'mature start SDKP:',s.index('SDKP')+1,'mature length',len(s)-s.index('SDKP'))
+print('Ancestor instruction files:',[(str(p),p.read_text()) for p in [Path('/AGENTS.md'),Path('/workspace/AGENTS.md'),Path('/workspace/adaptyv-challenge2/AGENTS.md')] if p.exists()])
+PY" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+Rows: 20 Unique: 20 Lengths: 53 69
+Recomputed metrics identical: True
+Descending composite: True
+Histidine counts: ['3', '5', '6', '7', '8']
+His acid partnered: 112 of 123
+human_tnfa.fasta 233 mature start SDKP: 85 mature length 149
+mouse_tnfa.fasta 235 mature start SDKP: 88 mature length 148
+Ancestor instruction files: []
+
+
+exec
+/bin/bash -lc "python3 -B - <<'PY'
+import numpy as np
+
+def fasta(f):return ''.join(x.strip() for x in open(f) if not x.startswith('>'))
+a=fasta('human_tnfa.fasta')[76:233];b=fasta('mouse_tnfa.fasta')[78:235]
+f=np.zeros((len(a)+1,len(b)+1),dtype=int);f[:,0]=-2*np.arange(len(a)+1);f[0,:]=-2*np.arange(len(b)+1)
+for i in range(1,len(a)+1):
+ for j in range(1,len(b)+1):f[i,j]=max(f[i-1,j-1]+(2 if a[i-1]==b[j-1] else -1),f[i-1,j]-2,f[i,j-1]-2)
+i,j=len(a),len(b);pairs=[]
+while i or j:
+ if i and j and f[i,j]==f[i-1,j-1]+(2 if a[i-1]==b[j-1] else -1):pairs.append((i,j,a[i-1],b[j-1]));i-=1;j-=1
+ elif i and f[i,j]==f[i-1,j]-2:pairs.append((i,None,a[i-1],'-'));i-=1
+ else:pairs.append((None,j,'-',b[j-1]));j-=1
+pairs.reverse();print('Domain lengths:',len(a),len(b),'Identity/alignment length:',sum(x==y for _,_,x,y in pairs),len(pairs))
+# Corrected adalimumab contact list, mature TNF numbering (human precursor = mature + 76).
+contacts=[20,21,23,65,66,67,72,73,77,79,81,90,91,92,110,111,113,115,135,136,137,138,140,141,145,146]
+print('Corrected adalimumab contacts: human mature, mouse mature, human AA, mouse AA, conserved')
+for h,m,x,y in pairs:
+ if h in contacts:print(h,m,x,y,x==y)
+print('Conserved basic sites:',[(h,m,x) for h,m,x,y in pairs if h in contacts and x==y and x in 'KR'])
+PY" in /workspace/adaptyv-challenge2
+ succeeded in 14ms:
+Domain lengths: 157 157 Identity/alignment length: 124 158
+Corrected adalimumab contacts: human mature, mouse mature, human AA, mouse AA, conserved
+20 21 P H False
+21 22 Q Q True
+23 24 E E True
+65 66 K K True
+66 67 G G True
+67 68 Q Q True
+72 72 T D False
+73 73 H Y False
+77 77 T T True
+79 79 T T True
+81 81 S S True
+90 90 K K True
+91 91 V V True
+92 92 N N True
+110 110 E E True
+111 111 A L False
+113 113 P P True
+115 115 Y Y True
+135 135 E E True
+136 136 I V False
+137 137 N N True
+138 138 R L False
+140 140 D K False
+141 141 Y Y True
+145 145 A A True
+146 146 E E True
+Conserved basic sites: [(65, 66, 'K'), (90, 90, 'K')]
+
+web search: 
+web search: https://pmc.ncbi.nlm.nih.gov/articles/PMC4118091/
+codex
+**File creation is blocked by this session’s read-only filesystem policy.** I read the v1 package and ran read-only validation and alignment, but could not create `codex_review.md`, the v2 scripts, or their outputs. Nothing was submitted.
+
+My independent findings:
+
+
+web search: 
+web search: "adalimumab" "correction" "65" "90" ...
+codex
+V1 rewards His–acid proximity, which could stabilize protonated histidine and oppose the intended switch. I’ll replace that reward with a penalty and record proposed contacts to conserved TNF residues. These assignments can guide sequence design, but without docking they won’t establish contact geometry or binding.
+web search: 
+web search: https://pmc.ncbi.nlm.nih.gov/articles/PMC4118091/
+web search: 
+web search: https://europepmc.org/articles/PMC4118091
+exec
+/bin/bash -lc "cat > align_epitope.py <<'PY'
+#"'!/usr/bin/env python3
+"""Reproducible sequence mapping of a literature-defined epitope; no geometry."""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+# Corrected contact numbering from Hu et al., JBC (2013), erratum (2014).
+CONTACTS = [20,21,23,65,66,67,72,73,77,79,81,90,91,92,110,111,113,115,135,136,137,138,140,141,145,146]
+
+def fasta(path):
+    return '"''.join(x.strip() for x in path.read_text().splitlines() if not x.startswith('>'))
+
+def nw(a, b):
+    \"\"\"Global NW: match +2, mismatch -1, linear gap -2; diagonal/up/left ties.\"\"\"
+    f = [[0]*(len(b)+1) for _ in range(len(a)+1)]
+    for i in range(len(a)+1): f[i][0] = -2*i
+    for j in range(len(b)+1): f[0][j] = -2*j
+    for i in range(1,len(a)+1):
+        for j in range(1,len(b)+1):
+            f[i][j] = max(f[i-1][j-1]+(2 if a[i-1]==b[j-1] else -1),f[i-1][j]-2,f[i][j-1]-2)
+    i,j = len(a),len(b)
+    rows = []
+    while i or j:
+        if i and j and f[i][j]==f[i-1][j-1]+(2 if a[i-1]==b[j-1] else -1):
+            rows.append((i,j,a[i-1],b[j-1])); i-=1; j-=1
+        elif i and f[i][j]==f[i-1][j]-2:
+            rows.append((i,None,a[i-1],'-')); i-=1
+        else:
+            rows.append((None,j,'-',b[j-1])); j-=1
+    return list(reversed(rows)),f[-1][-1]
+
+def character(aa):
+    if aa in 'KR': return 'basic'
+    if aa in 'DE': return 'acidic'
+    if aa in 'NQSTHYC': return 'polar'
+    if aa in 'GPA': return 'small_or_conformational'
+    return 'hydrophobic'
+
+def main():
+    human = fasta(ROOT/'human_tnfa.fasta')[76:233]
+    mouse = fasta(ROOT/'mouse_tnfa.fasta')[78:235]
+    assert len(human)==len(mouse)==157
+    pairs,total = nw(human,mouse)
+    mapping = [dict(human_mature=h,mouse_mature=m,human_precursor=h+76 if h else None,
+                    mouse_precursor=m+78 if m else None,human_aa=x,mouse_aa=y,
+                    conserved=x==y and x"'!='"'-',character=character(x) if x"'!='"'-' else None)
+               for h,m,x,y in pairs]
+    contacts = [r for r in mapping if r['human_mature'] in CONTACTS]
+    conserved = [r for r in contacts if r['conserved']]
+    counts = {c:sum(r['character']==c for r in conserved) for c in
+              ['basic','acidic','polar','small_or_conformational','hydrophobic']}
+    out = dict(human_domain=dict(accession='P01375',precursor_start=77,precursor_end=233,sequence=human),
+               mouse_domain=dict(accession='P06804',precursor_start=79,precursor_end=235,sequence=mouse),
+               alignment=dict(algorithm='Needleman-Wunsch',match=2,mismatch=-1,gap=-2,
+                              tie_break='diagonal, human residue / mouse gap, mouse residue / human gap',
+                              score=total,identities=sum(x==y for _,_,x,y in pairs),columns=len(pairs),
+                              human=''.join(x for _,_,x,y in pairs),mouse=''.join(y for _,_,x,y in pairs),mapping=mapping),
+               epitope=dict(definition='Corrected adalimumab contact footprint overlapping the receptor-binding site across adjacent TNF protomers; not the buried trimerization core or an identical infliximab footprint.',
+                            sources=['https://pubmed.ncbi.nlm.nih.gov/23943614/',
+                                     'https://pmc.ncbi.nlm.nih.gov/articles/PMC4118091/',
+                                     'https://www.rcsb.org/structure/3WD5',
+                                     'https://www.rcsb.org/structure/1TNF'],
+                            all_contacts=contacts,conserved_contacts=conserved,
+                            conserved_character_counts=counts,
+                            nominal_conserved_sidechain_charge=counts['basic']-counts['acidic'],
+                            switch_anchors=[r for r in conserved if r['character']=='basic'],
+                            interpretation='Mixed polar/acidic patch with local conserved K65 and K90 basic anchors; whole-patch charge is not locally uniform.',
+                            geometry_status='Literature footprint mapped by sequence only. No PDB coordinates, SASA, interprotomer distances, or chain-specific contact assignments computed.'))
+    (ROOT/'epitope.json').write_text(json.dumps(out,indent=2)+'\\n')
+    print(f\"Alignment: {out['alignment']['identities']}/{len(pairs)}; conserved epitope: {len(conserved)}/{len(contacts)}; character: {counts}\")
+
+if __name__=='__main__': main()
+PY
+python3 align_epitope.py" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+Alignment: 124/158; conserved epitope: 19/26; character: {'basic': 2, 'acidic': 4, 'polar': 9, 'small_or_conformational': 3, 'hydrophobic': 1}
+
+exec
+/bin/bash -lc "cat > design_v2.py <<'PY'
+#"'!/usr/bin/env python3
+"""Epitope-conditioned de novo sequence grammar, not a structural design model."""
+import json
+import random
+import re
+from difflib import SequenceMatcher
+from pathlib import Path
+from score import score_design_v2
+ROOT=Path(__file__).resolve().parent
+SEED=20261012
+
+def build(rng,epitope):
+    targets=epitope['"'epitope']['conserved_contacts']
+    by_class={c:[t for t in targets if t['character']==c] for c in ['basic','acidic','polar','hydrophobic']}
+    seq=[]; regions=[]; helices=[]; contacts=[]
+    nh=rng.choice([2,3,4])
+    per=[1,1]
+    for _ in range(nh-2): per[rng.randrange(2)]+=1
+    for k in range(3):
+        length=rng.choice([24,27,28,31])
+        start=len(seq)
+        local=[]; reg=[]
+        for i in range(length):
+            h='abcdefg'[i%7]
+            if h in 'ad': aa=rng.choice('LLIAVA'); r='core'
+            elif k<2 and h in 'eg': aa='Q'; r='face'
+            else: aa=rng.choice('EKAQRS'); r='solv'
+            local.append(aa); reg.append(r)
+        local[0]='S'; reg[0]='cap'
+        local[-1]='Q'; reg[-1]='cap'
+        face=[i for i in range(3,length-3) if reg[i]=='face']
+        rng.shuffle(face)
+        switches=face[:per[k]] if k<2 else []
+        for i in switches: local[i]='H'; reg[i]='his'
+        protected={j for i in switches for j in range(max(0,i-4),min(length,i+5))}
+        for i in protected:
+            if local[i] in 'DE': local[i]=rng.choice('QA KS'.replace(' ',''))
+        # Two hypothetical contact-bearing helices for opposite sides of a seam.
+        # A/B below are intended roles, not measured crystallographic chain IDs.
+        for i in sorted(face):
+            if i in switches:
+                target=by_class['basic'][k]  # H1 -> K65, H2 -> K90
+                mode='histidine_basic_switch'
+            else:
+                choices=['acidic','polar','polar','basic','hydrophobic']
+                if i in protected: choices=[c for c in choices if c"'!='"'basic']
+                c=rng.choice(choices)
+                target=rng.choice(by_class[c])
+                local[i]=rng.choice({'acidic':'KR','polar':'QNTS','basic':'DE','hydrophobic':'YFA'}[c])
+                mode={'acidic':'salt_bridge','polar':'polar_contact','basic':'salt_bridge','hydrophobic':'limited_packing'}[c]
+            contacts.append(dict(binder_position=start+i+1,human_mature=target['human_mature'],
+                                 mouse_mature=target['mouse_mature'],target_aa=target['human_aa'],
+                                 target_character=target['character'],intended_protomer_role='A' if k==0 else 'B',
+                                 mode=mode,status='hypothetical; no docking'))
+        seq+=local; regions+=reg; helices.append([start,len(seq)])
+        if k<2:
+            loop=rng.choice(['GSG','GQSG','SGPG'])
+            seq+=list(loop); regions+=['loop']*len(loop)
+    return dict(sequence=''.join(seq),regions=regions,helices=helices,topology='3H',
+                intended_contacts=contacts,seed=SEED,design_version=2)
+
+def passes(d):
+    s=d['sequence']; m=d['metrics']
+    return (10<=len(s)<=250 and 2<=s.count('H')<=4 and m['his_acid_partnered']==0
+            and m['n_his_core']==0 and not re.search(r'(.)\\1\\1|N["'^P][ST]'"',s)
+            and not m['agg_stretches'] and -8<=m['charge_pH7.4']<=5
+            and m['face_polar_charged_fraction']>=0.75
+            and m['acid_target_contacts']>=2 and m['polar_target_contacts']>=3)
+
+def main():
+    epitope=json.loads((ROOT/'epitope.json').read_text())
+    rng=random.Random(SEED); pool=[]
+    for _ in range(6000):
+        d=build(rng,epitope); d['metrics']=score_design_v2(d,epitope)
+        if passes(d): pool.append(d)
+    pool.sort(key=lambda d:(-d['metrics']['composite'],d['sequence']))
+    chosen=[]
+    for d in pool:
+        if all(SequenceMatcher(None,d['sequence'],x['sequence'],autojunk=False).ratio()<0.68 for x in chosen):
+            chosen.append(d)
+            if len(chosen)==20: break
+    if len(chosen)"'!=20: raise RuntimeError(f'"'Only {len(chosen)} diverse candidates')
+    for i,d in enumerate(chosen,1):
+        d.pop('metrics'); d['name']=f'tnfa_v2_{i:02d}'
+    (ROOT/'candidates_v2.json').write_text(json.dumps(chosen,indent=2)+'\\n')
+    print(f'{len(pool)} passed; wrote {len(chosen)} diverse candidates')
+
+if __name__=='__main__': main()
+PY" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+codex
+The alignment reproduces 124 identities across 158 columns. Of the 26 literature-listed epitope residues, 19 are conserved: the patch is mostly polar, with four acidic residues and the two basic anchors K65/K90. The v2 grammar now uses that mixed chemistry, with 2–4 histidines assigned to the basic anchors and no binder Asp/Glu within four sequence positions of any histidine.
+exec
+/bin/bash -lc "python3 - <<'PY'
+from pathlib import Path
+p=Path('score.py')
+s=p.read_text().replace('import csv\\n','import argparse\\nfrom pathlib import Path\\nimport csv\\n')
+pos=s.index('\\ndef main():')
+extra='''
+def score_design_v2(d, epitope):
+    \"\"\"Auditable grammar metrics; contact assignments are hypotheses, not predictions.\"\"\"
+    m = score_design(d)
+    s = d['sequence']
+    face = [i for i,r in enumerate(d['regions']) if r in ('face','his')]
+    contacts = d['intended_contacts']
+    lookup = {r['human_mature']:r for r in epitope['epitope']['conserved_contacts']}
+    valid = []
+    complementary = 0
+    switches = 0
+    for c in contacts:
+        t = lookup.get(c['human_mature'])
+        ok = bool(t and t['mouse_mature']==c['mouse_mature'] and t['human_aa']==c['target_aa'])
+        valid.append(ok)
+        aa = s[c['binder_position']-1]
+        if ok:
+            cls = t['character']
+            complementary += ((cls=='acidic' and aa in 'KR') or
+                              (cls=='basic' and aa in 'DEH') or
+                              (cls=='polar' and aa in 'QNTS') or
+                              (cls=='hydrophobic' and aa in 'YFA'))
+            switches += aa=='H' and cls=='basic' and c['mode']=='histidine_basic_switch'
+    m['intended_contact_count'] = len(contacts)
+    m['conserved_assignment_fraction'] = round(sum(valid)/len(valid),3)
+    m['chemical_complementarity_fraction'] = round(complementary/len(contacts),3)
+    m['basic_anchor_switch_count'] = switches
+    m['switch_anchor_coverage'] = len({c['human_mature'] for c in contacts if c['mode']=='histidine_basic_switch'})
+    m['acid_target_contacts'] = sum(c['target_character']=='acidic' for c in contacts)
+    m['polar_target_contacts'] = sum(c['target_character']=='polar' for c in contacts)
+    m['face_polar_charged_fraction'] = round(sum(s[i] in 'DEKRHNQST' for i in face)/len(face),3)
+    m['face_hydrophobic_fraction'] = round(sum(s[i] in 'AVILMFWYC' for i in face)/len(face),3)
+    m['helix_internal_pg'] = sum(s[i] in 'PG' for a,b in d['helices'] for i in range(a+2,b-2))
+    m['switch_his_fraction_pH7.4'] = round(1/(1+10**1.4),4)
+    m['switch_his_fraction_pH6.0'] = 0.5
+    m['switch_protonation_delta_proxy'] = round(switches*(0.5-1/(1+10**1.4)),3)
+    # A pKa sweep shows sensitivity; no Coulomb energies or affinity are inferred.
+    for pk in (5.0,6.0,7.0):
+        m[f'switch_delta_pKa{pk:.1f}'] = round(switches*(1/(1+10**(6-pk))-1/(1+10**(7.4-pk))),3)
+    # No reward for global charge delta, generic hydrophobic face, or His-acid pairs.
+    m['composite'] = round(3*min(max(m['helix_propensity']-1,0),0.25)/0.25
+                          + 2*m['face_polar_charged_fraction']
+                          + min(m['acid_target_contacts'],3)/3
+                          + min(m['polar_target_contacts'],4)/4
+                          + min(m['switch_protonation_delta_proxy'],1.4)/1.4
+                          - 0.12*abs(m['charge_pH7.4'])
+                          - 0.1*m['instability_like'] - 2*m['agg_stretches']
+                          - 4*m['his_acid_partnered'] - 4*m['n_his_core']
+                          - 2*m['helix_internal_pg'],3)
+    return m
+
+
+def main_v2():
+    root = Path(__file__).resolve().parent
+    epitope = json.loads((root/'epitope.json').read_text())
+    designs = json.loads((root/'candidates_v2.json').read_text())
+    for d in designs:
+        d['metrics'] = score_design_v2(d,epitope)
+    designs.sort(key=lambda d:(-d['metrics']['composite'],d['sequence']))
+    cols = list(designs[0]['metrics'])
+    for rank,d in enumerate(designs,1): d['rank']=rank
+    with (root/'submission_round2_v2.csv').open('w',newline='') as f:
+        w=csv.writer(f); w.writerow(['name','sequence','molecule_class','rank','topology']+cols)
+        for d in designs:
+            w.writerow([d['name'],d['sequence'],'protein',d['rank'],d['topology']]+[d['metrics'][c] for c in cols])
+    with (root/'submission_round2_v2_minimal.csv').open('w',newline='') as f:
+        w=csv.writer(f); w.writerow(['name','sequence','molecule_class'])
+        w.writerows([d['name'],d['sequence'],'protein'] for d in designs)
+    (root/'designs_v2.json').write_text(json.dumps(designs,indent=2)+'\\\\n')
+    for d in designs:
+        m=d['metrics']
+        print(f\"{d['rank']:2d} {d['name']} L={len(d['sequence'])} H={m['n_his']} acid-near-H={m['his_acid_partnered']} score={m['composite']}\")
+
+'''
+s=s[:pos]+ '\\n'+extra+s[pos:]
+s=s.replace('    main()\\n','    parser=argparse.ArgumentParser()\\n    parser.add_argument(\"--v2\",action=\"store_true\",help=\"score epitope-conditioned v2 candidates\")\\n    args=parser.parse_args()\\n    main_v2() if args.v2 else main()\\n')
+p.write_text(s)
+PY
+python3 design_v2.py
+python3 score.py --v2" in /workspace/adaptyv-challenge2
+ succeeded in 2732ms:
+137 passed; wrote 20 diverse candidates
+ 1 tnfa_v2_01 L=91 H=2 acid-near-H=0 score=6.853
+ 2 tnfa_v2_02 L=90 H=2 acid-near-H=0 score=6.642
+ 3 tnfa_v2_03 L=86 H=3 acid-near-H=0 score=6.588
+ 4 tnfa_v2_04 L=93 H=4 acid-near-H=0 score=6.419
+ 5 tnfa_v2_05 L=92 H=4 acid-near-H=0 score=6.347
+ 6 tnfa_v2_06 L=87 H=4 acid-near-H=0 score=6.329
+ 7 tnfa_v2_07 L=90 H=4 acid-near-H=0 score=6.324
+ 8 tnfa_v2_08 L=96 H=4 acid-near-H=0 score=6.31
+ 9 tnfa_v2_09 L=93 H=3 acid-near-H=0 score=6.299
+10 tnfa_v2_10 L=94 H=4 acid-near-H=0 score=6.221
+11 tnfa_v2_11 L=98 H=3 acid-near-H=0 score=6.219
+12 tnfa_v2_12 L=97 H=3 acid-near-H=0 score=6.195
+13 tnfa_v2_13 L=92 H=3 acid-near-H=0 score=6.157
+14 tnfa_v2_14 L=89 H=2 acid-near-H=0 score=6.156
+15 tnfa_v2_15 L=91 H=4 acid-near-H=0 score=6.155
+16 tnfa_v2_16 L=94 H=3 acid-near-H=0 score=6.137
+17 tnfa_v2_17 L=101 H=4 acid-near-H=0 score=6.067
+18 tnfa_v2_18 L=86 H=3 acid-near-H=0 score=6.059
+19 tnfa_v2_19 L=98 H=4 acid-near-H=0 score=6.05
+20 tnfa_v2_20 L=97 H=2 acid-near-H=0 score=6.042
+
+web search: 
+web search: "PMC4118091" "Lys" ...
+exec
+/bin/bash -lc "python3 - <<'PY'
+import json,csv,score
+from difflib import SequenceMatcher
+v1=json.load(open('designs.json'))
+print('v1',sum(score.his_info(d['sequence'],d['regions'])['his_acid_partnered'] for d in v1),sum(d['sequence'].count('H') for d in v1),all(score.score_design(d)==d['metrics'] for d in v1))
+ds=json.load(open('designs_v2.json')); e=json.load(open('epitope.json'))
+assert len(ds)==20==len({d['sequence'] for d in ds})==len({d['name'] for d in ds})
+for d in ds:
+ s=d['sequence']; m=d['metrics']
+ assert set(s)<=set(score.PA) and 10<=len(s)<=250 and 2<=s.count('H')<=4
+ assert len(s)==len(d['regions']) and m==score.score_design_v2(d,e)
+ assert m['his_acid_partnered']==0 and m['n_his_core']==0 and m['switch_anchor_coverage']==2
+ assert m['basic_anchor_switch_count']==s.count('H') and m['conserved_assignment_fraction']==1
+ assert m['chemical_complementarity_fraction']==1 and m['helix_internal_pg']==0
+ assert all(not any(s[j] in 'DE' for j in range(max(0,i-4),min(len(s),i+5))) for i,a in enumerate(s) if a=='H')
+ assert all(d['regions'][c['binder_position']-1] in ['face','his'] for c in d['intended_contacts'])
+ assert all(s[i] in 'AVLIF' for i,r in enumerate(d['regions']) if r=='core')
+assert all(ds[i]['metrics']['composite']>=ds[i+1]['metrics']['composite'] for i in range(19))
+for f in ['submission_round2_v2.csv','submission_round2_v2_minimal.csv']:
+ with open(f) as stream:
+  r=csv.DictReader(stream); rows=list(r)
+  if 'minimal' in f: assert r.fieldnames==['name','sequence','molecule_class']
+ assert [(r['name'],r['sequence']) for r in rows]==[(d['name'],d['sequence']) for d in ds]
+ assert all(r['molecule_class']=='protein' for r in rows)
+mx=max(SequenceMatcher(None,a['sequence'],b['sequence'],autojunk=False).ratio() for i,a in enumerate(ds) for b in ds[i+1:])
+print('v2 checks passed; max pair similarity',round(mx,4),'lengths',min(len(d['sequence']) for d in ds),max(len(d['sequence']) for d in ds))
+print('His count distribution',{n:sum(d['sequence'].count('H')==n for d in ds) for n in [2,3,4]})
+PY" in /workspace/adaptyv-challenge2
+ succeeded in 0ms:
+v1 112 123 True
+v2 checks passed; max pair similarity 0.5227 lengths 86 101
+His count distribution {2: 4, 3: 7, 4: 9}
+
+exec
+/bin/bash -lc "python3 - <<'PY'
+from pathlib import Path
+p=Path('align_epitope.py');s=p.read_text();s=s.replace(\"    conserved = [r for r in contacts if r['conserved']]\", \"    for r in contacts:\\n        h=r['human_mature']\\n        r['literature_protomer_role'] = 'B' if h in [72,73,77,79,81,90,91,92,135,136,137] else 'A' if h in [20,21,23,65,66,67,110,111,113,115,141,145,146] else 'unspecified'\\n    conserved = [r for r in contacts if r['conserved']]\")
+s=s.replace('or chain-specific contact assignments computed.','computed. A/B are relative literature protomer roles, not PDB chain IDs.')
+p.write_text(s)
+p=Path('design_v2.py');s=p.read_text();s=s.replace(\"        # Two hypothetical\", \"        local_targets={c:[t for t in by_class[c] if t['literature_protomer_role']==('A' if k==0 else 'B')] for c in by_class}\\n        # Two hypothetical\")
+s=s.replace(\"choices=['acidic','polar','polar','basic','hydrophobic']\", \"choices=[c for c in ['acidic','polar','polar','basic','hydrophobic'] if local_targets[c]]\")
+s=s.replace(\"target=rng.choice(by_class[c])\", \"target=rng.choice(local_targets[c])\")
+p.write_text(s)
+PY
+python3 align_epitope.py
+python3 design_v2.py
+python3 score.py --v2" in /workspace/adaptyv-challenge2
+ succeeded in 3007ms:
+Alignment: 124/158; conserved epitope: 19/26; character: {'basic': 2, 'acidic': 4, 'polar': 9, 'small_or_conformational': 3, 'hydrophobic': 1}
+180 passed; wrote 20 diverse candidates
+ 1 tnfa_v2_01 L=88 H=3 acid-near-H=0 score=6.838
+ 2 tnfa_v2_02 L=86 H=2 acid-near-H=0 score=6.685
+ 3 tnfa_v2_03 L=90 H=4 acid-near-H=0 score=6.651
+ 4 tnfa_v2_04 L=94 H=4 acid-near-H=0 score=6.59
+ 5 tnfa_v2_05 L=85 H=3 acid-near-H=0 score=6.506
+ 6 tnfa_v2_06 L=90 H=4 acid-near-H=0 score=6.483
+ 7 tnfa_v2_07 L=94 H=4 acid-near-H=0 score=6.42
+ 8 tnfa_v2_08 L=94 H=3 acid-near-H=0 score=6.413
+ 9 tnfa_v2_09 L=90 H=3 acid-near-H=0 score=6.381
+10 tnfa_v2_10 L=89 H=3 acid-near-H=0 score=6.375
+11 tnfa_v2_11 L=94 H=4 acid-near-H=0 score=6.362
+12 tnfa_v2_12 L=90 H=4 acid-near-H=0 score=6.35
+13 tnfa_v2_13 L=89 H=3 acid-near-H=0 score=6.349
+14 tnfa_v2_14 L=85 H=3 acid-near-H=0 score=6.309
+15 tnfa_v2_15 L=87 H=2 acid-near-H=0 score=6.286
+16 tnfa_v2_16 L=88 H=4 acid-near-H=0 score=6.238
+17 tnfa_v2_17 L=93 H=2 acid-near-H=0 score=6.204
+18 tnfa_v2_18 L=97 H=2 acid-near-H=0 score=6.188
+19 tnfa_v2_19 L=88 H=4 acid-near-H=0 score=6.187
+20 tnfa_v2_20 L=97 H=4 acid-near-H=0 score=6.165
+
+exec
+/bin/bash -lc "cat > validate_v2.py <<'PY'
+#"'!/usr/bin/env python3
+"""Validate output integrity and design constraints, not biological activity."""
+import csv
+import json
+from difflib import SequenceMatcher
+from pathlib import Path
+import score
+from align_epitope import nw
+root=Path(__file__).resolve().parent
+
+def main():
+    e=json.loads((root/'"'epitope.json').read_text())
+    ds=json.loads((root/'designs_v2.json').read_text())
+    pairs,_=nw(e['human_domain']['sequence'],e['mouse_domain']['sequence'])
+    assert sum(a==b for _,_,a,b in pairs)==124 and len(pairs)==158
+    assert len(ds)==20==len({d['sequence'] for d in ds})==len({d['name'] for d in ds})
+    targets={t['human_mature']:t for t in e['epitope']['conserved_contacts']}
+    for rank,d in enumerate(ds,1):
+        s=d['sequence']; m=d['metrics']
+        assert d['rank']==rank and m==score.score_design_v2(d,e)
+        assert 10<=len(s)<=250 and set(s)<=set(score.PA) and len(s)==len(d['regions'])
+        assert 2<=s.count('H')<=4 and m['his_acid_partnered']==m['n_his_core']==m['helix_internal_pg']==0
+        assert m['basic_anchor_switch_count']==s.count('H') and m['switch_anchor_coverage']==2
+        assert m['chemical_complementarity_fraction']==m['conserved_assignment_fraction']==1
+        assert m['face_polar_charged_fraction']>=0.75 and m['agg_stretches']==0
+        assert not m['has_sequon']
+        for c in d['intended_contacts']:
+            t=targets[c['human_mature']]
+            assert c['mouse_mature']==t['mouse_mature']
+            assert c['intended_protomer_role']==t['literature_protomer_role']
+            assert d['regions'][c['binder_position']-1] in ['face','his']
+        for i,a in enumerate(s):
+            if a=='H': assert not any(s[j] in 'DE' for j in range(max(0,i-4),min(len(s),i+5)))
+        assert all(s[i] in 'AVLIF' for i,r in enumerate(d['regions']) if r=='core')
+    assert all(ds[i]['metrics']['composite']>=ds[i+1]['metrics']['composite'] for i in range(19))
+    for name in ['submission_round2_v2.csv','submission_round2_v2_minimal.csv']:
+        with (root/name).open() as f:
+            reader=csv.DictReader(f); rows=list(reader)
+            if 'minimal' in name: assert reader.fieldnames==['name','sequence','molecule_class']
+        assert [(r['name'],r['sequence']) for r in rows]==[(d['name'],d['sequence']) for d in ds]
+        assert all(r['molecule_class']=='protein' for r in rows)
+    mx=max(SequenceMatcher(None,a['sequence'],b['sequence'],autojunk=False).ratio()
+           for i,a in enumerate(ds) for b in ds[i+1:])
+    assert mx<0.68
+    print(f'PASS: 20 unique ranked candidates, lengths {min(len(d[\"sequence\"]) for d in ds)}–{max(len(d[\"sequence\"]) for d in ds)}; max pair similarity {mx:.4f}; all switch/epitope/CSV constraints pass.')
+
+if __name__=='__main__': main()
+PY
+cat > codex_review.md <<'MD'
+# Independent review of v1
+
+V1 is a reproducible sequence-grammar draft, but supplies no evidence that any sequence folds, binds human or mouse TNF, blocks the receptor site, or loses detectable binding at pH 6.0. Formatting eligibility and biological requirements must be assessed separately.
+
+Recomputing all v1 metrics reproduces the stored values. There are 20 unique sequences, 53–69 aa, ranked by the stored composite. Of 123 histidines, 112 have Asp/Glu within four sequence positions. The generator deliberately introduces His–acid pairs and the ranker rewards them. A nearby carboxylate can stabilize protonated histidine and raise its pKa; this could favor low-pH binding or preserve contacts rather than cause the required loss. This is a plausible failure mechanism, not a calculated pKa result. Core histidines add an uncontrolled unfolding mechanism rather than a specific interface switch. Charge delta alone does not imply an affinity delta.
+
+The e/g face is generic and often hydrophobic; there is no mapped target footprint or docking. A heptad annotation is not evidence of an exposed face or a folded monomeric bundle. The v1 filter ignores its DG/NG/NS flag ("'`pass`), surface hydrophobicity excludes the intended face, and the dipeptide score is not a validated instability index. SequenceMatcher diversity and a few short remembered motifs do not establish novelty, structural diversity, or absence of homology.
+
+The specified human 77–233 and mouse 79–235 soluble domains each contain 157 residues. Global alignment (+2 identity, −1 mismatch, −2 linear gap) gives 124 identities in 158 columns, or 78.48%. The corrected adalimumab footprint provides conserved K65 and K90 anchors (mouse mature K66 and K90; human precursor K141 and K166). The footprint crosses adjacent protomers and overlaps the receptor site; infliximab has a distinct footprint. The paper'"'s contact-numbering erratum must be used. [Primary study](https://pubmed.ncbi.nlm.nih.gov/23943614/), [correction](https://pmc.ncbi.nlm.nih.gov/articles/PMC4118091/).
+
+GLM's assertion that the candidates meet pH constraints is unsupported; its recommendation to prioritize His–acid pairs worsens the central mechanistic concern. Exact 3-aa motif checks would generate chance hits, not establish de novo eligibility. DeepSeek correctly identifies the lack of epitope mapping, cross-species assessment, and the possibility of an inverted pH switch. Its suggested structural checks cannot be replaced by stricter sequence scores.
+
+V2 should target the mixed conserved patch rather than maximize face hydrophobicity: neutral polar contacts, modest packing, basic binder residues opposite conserved acidic TNF sites, and 2–4 interface His opposite conserved basic anchors. Binder acids near His should be excluded as a sequence precaution. Conservation and chemical complementarity remain necessary design hypotheses, not proof of cross-reactivity or binding. Structural modeling and experimental affinity/pH measurements remain unresolved. No submission is warranted by the sequence scores alone; this package is preparation only.
+MD
+cat > METHODS_v2.md <<'MD'
+# TNF-alpha v2 preparation methods
+
+This package contains 20 de novo sequence-grammar candidates for a proposed single-chain three-helix minibinder. It is an unvalidated preparation package. Nothing was submitted and no submission form was opened.
+
+## Reproduction
+
+Run from this directory, with Python 3 standard library only:
+
+"'```sh
+python3 align_epitope.py
+python3 design_v2.py
+python3 score.py --v2
+python3 validate_v2.py
+```
+
+The original v1 artifacts are retained. `score.py` without `--v2` retains the original v1 scoring workflow. V2 seed is 20261012; 6000 attempts yield 180 passing candidates before selection of 20. JSON stores zero-based half-open helix intervals and one-based binder contact positions. CSVs use `molecule_class=protein`, following v1 and the user'"'s minimum schema; challenge vocabulary was not independently checked.
+
+## Target mapping
+
+"'`align_epitope.py` reads the supplied full-length FASTAs, slices human P01375 77–233 and mouse P06804 79–235 inclusive, and performs Needleman–Wunsch alignment with +2 identity, −1 mismatch, −2 linear gap. Traceback ties prefer diagonal, then human residue/mouse gap, then mouse residue/human gap. Both domains are 157 aa; alignment has 124 identities over 158 columns (78.48%). Every alignment row retains mature and precursor numbering for both species.
+
+The epitope uses the corrected adalimumab contact list from [Hu et al.](https://pubmed.ncbi.nlm.nih.gov/23943614/) and its [2014 correction](https://pmc.ncbi.nlm.nih.gov/articles/PMC4118091/). It is a receptor-overlapping antibody footprint across two protomers, not a direct calculation of receptor contacts or the buried trimerization interface. The 26 listed contact residues include 19 exact human/mouse matches. Their chemistry comprises 2 basic, 4 acidic, 9 polar, 3 small/conformational, and 1 hydrophobic residues, with nominal side-chain charge −2. Tyr is classified polar with packing potential, His polar/titratable, and Gly/Pro/Ala small/conformational; these categories describe residues, not solvent exposure or electrostatic potential.
+
+Relative literature roles A/B distinguish adjacent protomers; they are not crystallographic chain IDs. K65 belongs to role A and K90 to role B. K65 maps to mouse mature K66; K90 maps to mouse K90. Roles for nonconserved R138/D140 are left unspecified and those sites are excluded. Reference structures are [1TNF](https://www.rcsb.org/structure/1TNF) and [3WD5](https://www.rcsb.org/structure/3WD5). Shell curl failed DNS resolution in this session; web retrieval verified literature and structure descriptions. No coordinate files were analyzed. The epitope is a literature-to-sequence mapping.
+
+## Generation
+
+Three helices of 24/27/28/31 residues are joined by GSG, GQSG or SGPG loops. Heptad a/d positions use L/I/V/A core residues; helix caps and noninterface surfaces favor soluble helix-compatible residues. The first two helices use e/g positions for an intended contact face, assigned respectively to literature protomer roles A/B; the third is a support helix. Every annotated contact targets an exactly conserved residue on the corresponding role. Conserved acidic targets receive K/R, polar targets Q/N/T/S, basic targets D/E or switch His, and the single conserved hydrophobic target limited Y/F/A packing. Gly/Pro contact sites are not assigned side-chain interactions. No known binder scaffold or antibody sequence is used.
+
+Each candidate has 2–4 His, exclusively at intended interface positions, with at least one assigned to each of K65 and K90. Neutral His is proposed to accept a hydrogen bond from Lys at pH 7.4; protonated His is proposed to repel Lys at pH 6.0. No actual hydrogen-bond distance, orientation, clash, or repulsion was computed. Multiple His can be assigned to one anchor; simultaneous physical contacts are unverified. No binder Asp/Glu is permitted within ±4 sequence positions of any His, and core His is prohibited. This excludes local sequence acid partners but cannot exclude spatial acid partners after folding.
+
+Filters require no sequons, triple repeats, sequence aggregation flags, or internal helix Pro/Gly; predicted whole-chain charge at 7.4 in [−8,+5]; face polar/charged fraction ≥0.75; at least two acidic-target and three polar-target assignments. Candidates are selected best-first from the scored pool with pairwise SequenceMatcher ratio <0.68. This is sequence diversity, not fold diversity or homology verification.
+
+## Scoring and validation
+
+V2 retains v1 descriptive metrics, but replaces its composite. Higher score is better. The composite rewards capped helix propensity (0–3 points), polar/charged face fraction (0–2), capped acidic-target count (0–1), capped polar-target count (0–1), and capped switch protonation delta (0–1). Penalties are 0.12 × absolute pH-7.4 charge, 0.1 × crude dipeptide index, 2 × aggregation flags, 4 × His–acid-neighbor count, 4 × core-His count, and 2 × internal-helix Pro/Gly count. All weights are arbitrary. Global charge delta, generic hydrophobic face, remembered motif matches, and His–acid pairing do not contribute rewards. Chemical complementarity and conserved-assignment fractions audit the grammar; their perfect values are not independent predictive evidence.
+
+Free-solution His pKa 6 gives protonation fractions 0.0383 at pH 7.4 and 0.5 at pH 6.0. The per-switch difference is approximately 0.462; pKa 5/6/7 sensitivity metrics are included. Whole-chain charge includes N/C termini and D/E/H/K/R, using the inherited free-solution model. No pKa solver or interface free-energy model was used. Neither these values nor the ranking estimate binding affinity, selectivity, or detectability.
+
+`validate_v2.py` checks alignment counts, 20 unique names/sequences, length/alphabet, recomputed scores, annotations, conservation/protomer-role consistency, His count and placement, absence of local His–acid partners, core composition, diversity, descending ranking, CSV/JSON agreement, and the exact minimal CSV header. It validates output integrity, not biological function.
+
+## Limitations and outputs
+
+No folding, docking, cofolding, structural relaxation, SASA, electrostatic potential, geometry feasibility, or experimental assay was performed. Three-helix foldability, monomeric state, presentation of an exposed contiguous face, and spanning of adjacent protomers are unknown. Heptad e/g positions flank the proposed core and can become buried; the labels alone cannot establish binding-face geometry. Conserved identities do not guarantee conserved accessibility or mouse binding. Basic binder groups complement acidic TNF sites but may also stabilize protonated His through unmodeled TNF acidic neighbors, weakening the desired switch. No detectable binding at pH 6.0 cannot be established without an assay and detection threshold. No database-wide homology search was performed; de novo provenance rests on generation from a grammar, not verified global novelty. Expected success is unknown and likely low.
+
+`epitope.json` contains alignment and target mapping; `candidates_v2.json` contains unranked candidate metadata; `designs_v2.json` contains ranked metadata and scores. `submission_round2_v2.csv` contains required columns plus rank/topology/metrics; `submission_round2_v2_minimal.csv` has exactly `name,sequence,molecule_class` in identical best-first order. `codex_review.md` critiques v1. Ranking expresses sequence-heuristic preference only.
+MD
+python3 validate_v2.py' in /workspace/adaptyv-challenge2
+ succeeded in 2ms:
+PASS: 20 unique ranked candidates, lengths 85–97; max pair similarity 0.5287; all switch/epitope/CSV constraints pass.
+
+codex
+The 20 candidates and both ranked CSVs are written. Validation passed: lengths are 85–97 aa, each has 2–4 interface-labeled histidines, all proposed contacts map to conserved residues on the intended protomer role, and none has an acidic residue within four positions of a histidine. I’m checking reproducibility now; the review and methods document the unresolved folding, geometry, binding, and pH-switch questions.
+exec
+/bin/bash -lc "python3 - <<'PY'
+import hashlib,subprocess
+from pathlib import Path
+files=['epitope.json','candidates_v2.json','designs_v2.json','submission_round2_v2.csv','submission_round2_v2_minimal.csv']
+v1=['design.py','designs.json','candidates.json','submission_round2.csv','submission_round2_minimal.csv','METHODS.md','review.md']
+def hashes(names): return {f:hashlib.sha256(Path(f).read_bytes()).hexdigest() for f in names}
+before=hashes(files); original=hashes(v1)
+for command in [['python3','align_epitope.py'],['python3','design_v2.py'],['python3','score.py','--v2']]:
+ result=subprocess.run(command,check=True,capture_output=True,text=True)
+print('Reproducible output bytes:',hashes(files)==before)
+assert hashes(files)==before
+assert hashes(v1)==original
+subprocess.run(['python3','validate_v2.py'],check=True)
+import json,score
+assert all(score.score_design(d)==d['metrics'] for d in json.load(open('designs.json')))
+print('V1 artifacts retained; original scores still reproduce.')
+print('Deliverables:', ', '.join(f for f in ['codex_review.md','align_epitope.py','epitope.json','design_v2.py','score.py','submission_round2_v2.csv','submission_round2_v2_minimal.csv','designs_v2.json','METHODS_v2.md'] if Path(f).exists()))
+PY" in /workspace/adaptyv-challenge2
+ succeeded in 2997ms:
+PASS: 20 unique ranked candidates, lengths 85–97; max pair similarity 0.5287; all switch/epitope/CSV constraints pass.
+Reproducible output bytes: True
+V1 artifacts retained; original scores still reproduce.
+Deliverables: codex_review.md, align_epitope.py, epitope.json, design_v2.py, score.py, submission_round2_v2.csv, submission_round2_v2_minimal.csv, designs_v2.json, METHODS_v2.md
+
+codex
+Created and ran all requested deliverables. The 20 ranked candidates are 85–97 aa, each with 2–4 interface-labeled His and no Asp/Glu within four sequence positions of any His.
+
+- [Minimal CSV](/workspace/adaptyv-challenge2/submission_round2_v2_minimal.csv)
+- [CSV with metrics](/workspace/adaptyv-challenge2/submission_round2_v2.csv)
+- [Ranked designs](/workspace/adaptyv-challenge2/designs_v2.json)
+- [Epitope mapping](/workspace/adaptyv-challenge2/epitope.json)
+- [Independent review](/workspace/adaptyv-challenge2/codex_review.md)
+- [Methods and limitations](/workspace/adaptyv-challenge2/METHODS_v2.md)
+
+Validation passed, and rerunning reproduced identical outputs. V1 artifacts remain intact.
+
+No folding or docking was performed; binding, mouse cross-reactivity, and pH switching remain unverified. Nothing was submitted, and no submission form was opened.
+tokens used
+83,898
+Created and ran all requested deliverables. The 20 ranked candidates are 85–97 aa, each with 2–4 interface-labeled His and no Asp/Glu within four sequence positions of any His.
+
+- [Minimal CSV](/workspace/adaptyv-challenge2/submission_round2_v2_minimal.csv)
+- [CSV with metrics](/workspace/adaptyv-challenge2/submission_round2_v2.csv)
+- [Ranked designs](/workspace/adaptyv-challenge2/designs_v2.json)
+- [Epitope mapping](/workspace/adaptyv-challenge2/epitope.json)
+- [Independent review](/workspace/adaptyv-challenge2/codex_review.md)
+- [Methods and limitations](/workspace/adaptyv-challenge2/METHODS_v2.md)
+
+Validation passed, and rerunning reproduced identical outputs. V1 artifacts remain intact.
+
+No folding or docking was performed; binding, mouse cross-reactivity, and pH switching remain unverified. Nothing was submitted, and no submission form was opened.

@@ -8,6 +8,11 @@ validation was run (CPU only, no AlphaFold / ESM / Rosetta). Ranking is a heuris
 composite, not a binding prediction. Read `METHODS_v3_final.md` for the full
 limitation list before using anything here.
 
+The pH switch (binding at pH 7.4, release at pH 6.0) and mouse TNF-alpha
+cross-reactivity are **design hypotheses only**: both follow from sequence/charge
+heuristics and species alignment, and neither was tested computationally or
+experimentally.
+
 ## Contents
 - `submission_round2_v3.csv` - 20 designs, ranked best-first, with metric columns.
 - `submission_round2_v3_minimal.csv` - same 20 designs, `name,sequence,molecule_class` only.

@@ -5,7 +5,7 @@ Proteinbase (Anthropic x Adaptyv Protein Design Competition, Challenge 2, Oct 20
 
 **Status: unvalidated sequence design.** No folding, docking, MD, or experimental
 validation was run (CPU only, no AlphaFold / ESM / Rosetta). Ranking is a heuristic
-composite, not a binding prediction. Read `METHODS_v3_final.md` for the full
+composite, not a binding prediction. Read `METHODS.md` for the full
 limitation list before using anything here.
 
 The pH switch (binding at pH 7.4, release at pH 6.0) and mouse TNF-alpha
@@ -16,10 +16,20 @@ experimentally.
 ## Contents
 - `submission_round2_v3.csv` - 20 designs, ranked best-first, with metric columns.
 - `submission_round2_v3_minimal.csv` - same 20 designs, `name,sequence,molecule_class` only.
-- `METHODS_v3_final.md` - methods and limitations.
+- `METHODS.md` - methods and limitations.
 - `align_epitope.py`, `design_v2.py`, `score.py`, `helix_register.py`, `select_v3.py` - pipeline (Python standard library only).
 - `validate_v2.py`, `final_check.py` - output integrity checks.
-- `codex_audit_v3.md`, `claude_check_v2.md`, `review*.md` - independent reviews of the package.
+- `reviews/` - independent critique passes run over the package before submission.
+- `archive/` - superseded method drafts, kept for provenance.
+
+Intermediate files from earlier rounds (`candidates.json`, `designs*.json`,
+`submission_round2.csv`, `submission_round2_v2*.csv`) are left in place because the
+pipeline scripts read and write them; the files submitted are the two `_v3` CSVs above.
+
+## Tooling
+Written with the help of AI coding assistants (Claude Code and Codex). The design
+rules, the epitope definition and every limitation stated here were reviewed and are
+owned by the author; the reviews in `reviews/` were run as independent critique passes.
 
 ## Reproduce
 ```sh
